@@ -3,6 +3,9 @@ export interface Approval {
   title: string;
   description: string;
   answer: (approved: boolean) => void;
+  /** A free-text question instead of yes/no: the run waits for typed words. */
+  question?: string;
+  reply?: (text: string) => void;
 }
 
 let queue: Approval[] = [];

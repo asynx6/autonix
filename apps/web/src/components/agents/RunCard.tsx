@@ -23,8 +23,9 @@ export function useNow(active: boolean) {
 const tone = { running: "accent", done: "success", error: "danger", cancelled: "neutral", interrupted: "warning" } as const;
 const label = { running: "Running", done: "Completed", error: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
 
-export function RunCard({ run, agent, onCancel, defaultOpen }: { run: AgentRun; agent?: Agent; onCancel?: (id: string) => void; defaultOpen?: boolean }) {
+export function RunCard({ run, agent, onCancel, onSteer, defaultOpen }: { run: AgentRun; agent?: Agent; onCancel?: (id: string) => void; onSteer?: (id: string, text: string) => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen ?? run.status === "running");
+  const [steer, setSteer] = useState("");
   const now = useNow(run.status === "running");
   const elapsed = (run.endedAt ?? now) - run.startedAt;
   const toolCalls = run.events.filter((e) => e.kind === "tool" || e.kind === "file" || e.kind === "search").length;
@@ -55,6 +56,19 @@ export function RunCard({ run, agent, onCancel, defaultOpen }: { run: AgentRun; 
           <Button size="sm" icon={Square} onClick={() => onCancel(run.id)}>Stop</Button>
         )}
       </div>
+      {run.status === "running" && onSteer && (
+        <div className="flex gap-2 border-t border-border px-4 py-2.5">
+          <input
+            value={steer}
+            onChange={(e) => setSteer(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && steer.trim()) { onSteer(run.id, steer.trim()); setSteer(""); } }}
+            aria-label="Steer this run"
+            placeholder="Send new instructions to this run…"
+            className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-subtle focus:border-accent focus:outline-none"
+          />
+          <Button size="sm" disabled={!steer.trim()} onClick={() => { onSteer(run.id, steer.trim()); setSteer(""); }}>Steer</Button>
+        </div>
+      )}
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.24, ease: ease.out }} className="overflow-hidden">

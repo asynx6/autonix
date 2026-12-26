@@ -18,7 +18,7 @@ function Stat({ icon: Icon, label, value, tone }: { icon: LucideIcon; label: str
 }
 
 export function ActivityPage() {
-  const { runs, agents, cancelRun, clearRuns, markSeen } = useWorkspace();
+  const { runs, agents, cancelRun, clearRuns, markSeen, steerRun } = useWorkspace();
   const [tab, setTab] = useState<"all" | "running" | "done" | "error">("all");
   const filtered = runs.filter((r) => tab === "all" || (tab === "done" ? r.status === "done" : tab === "error" ? r.status === "error" || r.status === "cancelled" : r.status === tab));
   const running = runs.filter((r) => r.status === "running").length;
@@ -54,7 +54,7 @@ export function ActivityPage() {
             <AnimatePresence initial={false}>
               {filtered.map((r) => (
                 <motion.div key={r.id} layout="position" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-                  <RunCard run={r} agent={agents.find((a) => a.id === r.agentId)} onCancel={cancelRun} />
+                  <RunCard run={r} agent={agents.find((a) => a.id === r.agentId)} onCancel={cancelRun} onSteer={steerRun} />
                 </motion.div>
               ))}
             </AnimatePresence>

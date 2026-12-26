@@ -10,6 +10,8 @@ export function describe(code: string, provider: string): string {
     provider_timeout: `${provider} did not answer in time.`,
     provider_bad_response: `${provider} sent a response that could not be read.`,
     stream_interrupted: `The connection to ${provider} was interrupted.`,
+    run_not_active: "That run is no longer going, so it cannot be steered.",
+    task_not_startable: "That task is already running or finished.",
     token_limit: "The run used its token budget and was stopped. Raise the limit in Settings > Limits.",
     time_limit: "The run took longer than its time limit and was stopped. Raise the limit in Settings > Limits.",
     blocked_address: "That base URL points to a private address, which this server does not allow. Change it in Settings > Models.",

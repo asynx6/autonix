@@ -15,6 +15,7 @@ const SkillsPage = lazy(() => import("@/pages/SkillsPage").then((m) => ({ defaul
 const AgentsPage = lazy(() => import("@/pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
 const ActivityPage = lazy(() => import("@/pages/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 const SchedulesPage = lazy(() => import("@/pages/SchedulesPage").then((m) => ({ default: m.SchedulesPage })));
+const TasksPage = lazy(() => import("@/pages/TasksPage").then((m) => ({ default: m.TasksPage })));
 const TerminalPage = lazy(() => import("@/pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
 const FilesPage = lazy(() => import("@/pages/FilesPage").then((m) => ({ default: m.FilesPage })));
 const ResearchPage = lazy(() => import("@/pages/ResearchPage").then((m) => ({ default: m.ResearchPage })));
@@ -85,6 +86,8 @@ export function AppShell() {
         return <ActivityPage />;
       case "schedules":
         return <SchedulesPage />;
+      case "tasks":
+        return <TasksPage />;
       case "terminal":
         return <TerminalPage />;
       case "files":

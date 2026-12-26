@@ -1,7 +1,7 @@
 import { BrandIcon } from "@/components/Brand";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Activity, Bot, CalendarClock, Blocks, Download, FolderKanban, Folder, Globe, MoreHorizontal, PanelLeft, Pin, PinOff, Plus, Search, Settings, SquarePen, Terminal, Trash2, MessageSquare, X, type LucideIcon } from "lucide-react";
+import { Activity, Bot, CalendarClock, ListTodo, Blocks, Download, FolderKanban, Folder, Globe, MoreHorizontal, PanelLeft, Pin, PinOff, Plus, Search, Settings, SquarePen, Terminal, Trash2, MessageSquare, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/utils/cn";
 import { useRoute, navigate, toPublic } from "@/lib/router";
 import { useChat } from "@/lib/chat";
@@ -31,6 +31,7 @@ const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/agents", label: "Agents", icon: Bot },
   { to: "/activity", label: "Activity", icon: Activity },
   { to: "/schedules", label: "Schedules", icon: CalendarClock },
+  { to: "/tasks", label: "Tasks", icon: ListTodo },
   { to: "/terminal", label: "Terminal", icon: Terminal },
   { to: "/files", label: "Files", icon: Folder },
   { to: "/research", label: "Research", icon: Globe },

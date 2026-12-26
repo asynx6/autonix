@@ -200,7 +200,7 @@ function AgentMemory({ id }: { id: string }) {
 }
 
 function AgentDetail({ id }: { id: string }) {
-  const { agents, runs, cancelRun, removeAgent } = useWorkspace();
+  const { agents, runs, cancelRun, removeAgent, steerRun } = useWorkspace();
   const [edit, setEdit] = useState(false);
   const [run, setRun] = useState<Agent | null>(null);
   const [del, setDel] = useState(false);
@@ -242,7 +242,7 @@ function AgentDetail({ id }: { id: string }) {
         <AgentMemory id={id} />
         <h2 className="mb-3 mt-8 text-[14px] font-semibold">Execution history</h2>
         {mine.length ? (
-          <div className="space-y-3">{mine.map((r, i) => <RunCard key={r.id} run={r} agent={a} onCancel={cancelRun} defaultOpen={i === 0} />)}</div>
+          <div className="space-y-3">{mine.map((r, i) => <RunCard key={r.id} run={r} agent={a} onCancel={cancelRun} onSteer={steerRun} defaultOpen={i === 0} />)}</div>
         ) : (
           <EmptyState icon={Clock} title="No runs yet" description="Run the agent to see every step, tool call, and result here." action={<Button variant="primary" icon={Play} onClick={() => setRun(a)}>Run agent</Button>} />
         )}

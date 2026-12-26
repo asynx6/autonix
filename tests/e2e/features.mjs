@@ -581,6 +581,19 @@ try {
       await expect(page.getByText("Nothing yet")).toBeVisible();
     }
   });
+  await check("tasks: add a task, the board picks it up and finishes it, and it can be deleted", async () => {
+    await go("/tasks");
+    await expect(page.getByRole("heading", { name: "Tasks" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "New task" }).first().click();
+    await dialog.getByPlaceholder("e.g. Write the release notes").fill("Board trip");
+    await dialog.getByPlaceholder("What should the agent do?").fill("do the board job");
+    await dialog.getByRole("button", { name: "Add task" }).click();
+    await expect(page.getByText("Board trip").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Done" }).getByText("Board trip")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Delete this task" }).first().click();
+    await dialog.getByRole("button", { name: "Delete task" }).click();
+    await expect(page.getByText("Board trip")).toHaveCount(0);
+  });
   await check("schedules: create one, run it now, and the run is marked new until seen", async () => {
     await go("/schedules");
     await page.getByRole("button", { name: "New schedule" }).first().click();

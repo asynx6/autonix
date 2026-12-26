@@ -29,6 +29,7 @@ interface Ctx {
   removeRun: (runId: string) => void;
   clearRuns: () => void;
   markSeen: () => void;
+  steerRun: (runId: string, text: string) => void;
   addFiles: (fs: File[]) => void;
   createFile: (name: string, content: string) => void;
   removeFile: (id: string) => void;
@@ -204,14 +205,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         approvals.ask(item);
         ctrl.signal.addEventListener("abort", () => approvals.settle(item, false), { once: true });
       };
+      /** A run stopped to ask the user something; the answer goes back to it. */
+      const askQuestion = (callId: string, question: string) => {
+        if (asked.has(callId)) return;
+        asked.add(callId);
+        const item = {
+          title: "The run has a question", description: question, question,
+          answer: () => {},
+          reply: (answer: string) => void api(`/api/runs/${runId}/answer`, "POST", { callId, answer }).catch(() => {}),
+        };
+        approvals.ask(item);
+        ctrl.signal.addEventListener("abort", () => approvals.settle(item, false), { once: true });
+      };
       // Questions that were waiting while no tab was open are asked again.
       try {
-        const view = await api<{ pendingApprovals: { callId: string; title: string; description: string }[] }>(`/api/runs/${runId}`);
+        const view = await api<{ pendingApprovals: { callId: string; title: string; description: string }[]; pendingQuestions: { callId: string; question: string }[] }>(`/api/runs/${runId}`);
         for (const p of view.pendingApprovals) ask(p.callId, p.title, p.description);
+        for (const q of view.pendingQuestions ?? []) askQuestion(q.callId, q.question);
       } catch { /* the stream reports what is left */ }
       try {
         await streamGet<ServerRunEvent>(`/api/runs/${runId}/events?after=${after}`, ctrl.signal, (e) => {
           if (e.type === "approve") { ask(e.callId, e.title, e.description); return; }
+          if (e.type === "question") { askQuestion(e.callId, e.question); return; }
           mutateRun(runId, (r) => applyServerEvent(r, e, stepIds));
           if (e.type === "error") failed = e.message;
           if (e.type === "files" || e.type === "attachment") void reload().catch(() => {});
@@ -279,6 +294,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [follow, mutateRun, state.agents, toast],
   );
+
+  /** Sends new instructions to a run that is still going. */
+  const steerRun = useCallback((runId: string, text: string) => {
+    if (!text.trim()) return;
+    void api(`/api/runs/${runId}/steer`, "POST", { text: text.trim() }).catch((error: unknown) => {
+      toast({ title: "Could not steer the run", description: (error as Error).message, kind: "error" });
+    });
+  }, [toast]);
 
   const cancelRun = useCallback((runId: string) => {
     aborts.current[runId]?.abort();
@@ -350,8 +373,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, addFiles, createFile, removeFile, renameFile }),
-    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, addFiles, createFile, removeFile, renameFile],
+    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, steerRun, addFiles, createFile, removeFile, renameFile }),
+    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, steerRun, addFiles, createFile, removeFile, renameFile],
   );
   return <WsCtx.Provider value={value}>{children}</WsCtx.Provider>;
 }

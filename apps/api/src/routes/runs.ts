@@ -9,7 +9,7 @@ import { clearAgentMemory, readAgentMemory } from "../agentMemory.js";
 import { AppError, notFound } from "../errors.js";
 import { describe } from "../errors-text.js";
 import { listModels, type ProviderConnection } from "../providers.js";
-import { activeCount, cancelAgentRun, isActive, jobApprovals, startAgentRun, stopForDelete, subscribe } from "../runs/jobs.js";
+import { activeCount, answerAgentRun, cancelAgentRun, isActive, jobApprovals, jobQuestions, startAgentRun, steerAgentRun, stopForDelete, subscribe } from "../runs/jobs.js";
 import { runSchema } from "../runs/schema.js";
 import { readUserLimits } from "../limits.js";
 import {
@@ -114,7 +114,30 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
     const run = await getAgentRun(ctx, user.id, (request.params as { id: string }).id);
     if (!run) throw new AppError(404, "not_found");
     const pending = [...(jobApprovals(run.id)?.entries() ?? [])].map(([callId, p]) => ({ callId, title: p.title, description: p.description }));
-    return { ...run, active: isActive(run.id), pendingApprovals: pending };
+    const questions = [...(jobQuestions(run.id)?.entries() ?? [])].map(([callId, q]) => ({ callId, question: q.question }));
+    return { ...run, active: isActive(run.id), pendingApprovals: pending, pendingQuestions: questions };
+  });
+
+  /** Answers a question a run asked in the middle of its work. */
+  app.post("/api/runs/:id/answer", async (request) => {
+    const user = requireUser(request);
+    const id = (request.params as { id: string }).id;
+    const { callId, answer } = z.object({ callId: z.string().max(100), answer: z.string().max(4_000) }).parse(request.body);
+    const run = await getAgentRun(ctx, user.id, id);
+    if (!run) throw notFound();
+    if (!answerAgentRun(id, callId, answer)) throw notFound();
+    return { ok: true };
+  });
+
+  /** Sends new instructions to a run that is already working. */
+  app.post("/api/runs/:id/steer", async (request) => {
+    const user = requireUser(request);
+    const id = (request.params as { id: string }).id;
+    const { text } = z.object({ text: z.string().min(1).max(4_000) }).parse(request.body);
+    const run = await getAgentRun(ctx, user.id, id);
+    if (!run) throw notFound();
+    if (!steerAgentRun(id, text)) throw new AppError(409, "run_not_active");
+    return { ok: true };
   });
 
   /** An agent's own memory file, as the user sees it. */

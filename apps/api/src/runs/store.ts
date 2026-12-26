@@ -13,6 +13,9 @@ export type RunEvent =
   | { type: "sources"; sources: { title: string; url: string; domain: string }[] }
   | { type: "attachment"; file: { name: string; size: number } }
   | { type: "approve"; runId: string; callId: string; title: string; description: string }
+  | { type: "question"; callId: string; question: string }
+  | { type: "answered"; callId: string; answer: string }
+  | { type: "steered"; text: string }
   | { type: "files" }
   | { type: "skills" }
   | { type: "error"; message: string }

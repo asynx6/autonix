@@ -8,6 +8,9 @@ export type ServerRunEvent =
   | { type: "sources"; seq: number; sources: { title: string; url: string; domain: string }[] }
   | { type: "attachment"; seq: number; file: { name: string; size: number } }
   | { type: "approve"; seq: number; runId: string; callId: string; title: string; description: string }
+  | { type: "question"; seq: number; callId: string; question: string }
+  | { type: "answered"; seq: number; callId: string; answer: string }
+  | { type: "steered"; seq: number; text: string }
   | { type: "files"; seq: number }
   | { type: "skills"; seq: number }
   | { type: "error"; seq: number; message: string }

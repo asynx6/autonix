@@ -89,3 +89,16 @@ export const teamTools = (others: AgentProfile[]): ToolSpec[] => others.length ?
     additionalProperties: false,
   },
 }] : [];
+
+
+/** Lets an agent stop and ask the user a question in the middle of a run. */
+export const askUserTool: ToolSpec = {
+  name: "ask_user",
+  description: "Ask the user a question and wait for their answer. Use it only when you truly cannot continue without a decision only the user can make (a missing choice, a risky action, unclear intent). Ask one short question and say why you need it.",
+  parameters: {
+    type: "object",
+    properties: { question: { type: "string", description: "The question for the user, one or two sentences" } },
+    required: ["question"],
+    additionalProperties: false,
+  },
+};

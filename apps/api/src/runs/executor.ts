@@ -9,7 +9,7 @@ import { openMcp, type McpSession } from "../mcp.js";
 import { directSkills, installedPacks, skillIndex } from "../skills.js";
 import { describeShell } from "../shell.js";
 import { availableTools, executeTool, type Scope, type SentFile, type Source, type Tool } from "../tools.js";
-import { agentBriefing, subagentTasksFor, subagentToolFor, teamTools } from "../agents.js";
+import { agentBriefing, askUserTool, subagentTasksFor, subagentToolFor, teamTools } from "../agents.js";
 import { closeSession } from "../browser/page.js";
 import { readWorkspaceFile, writeWorkspaceFile } from "../workspace.js";
 import { getRun } from "../research/store.js";
@@ -27,10 +27,19 @@ export interface PendingApproval {
   description: string;
 }
 
+export interface PendingQuestion {
+  question: string;
+  resolve: (answer: string) => void;
+}
+
 export interface RunOptions {
   send: (event: RunEvent) => void;
   signal: AbortSignal;
   approvals: Map<string, PendingApproval>;
+  /** Questions the run asked the user and is waiting on. */
+  questions?: Map<string, PendingQuestion>;
+  /** New instructions the user typed while the run was working; taken in before the next round. */
+  steer?: string[];
   approvalTimeoutMs?: number;
   /** Scheduled runs cannot ask: anything that would need approval is refused at once. */
   denyApprovals?: boolean;
@@ -137,6 +146,27 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
       send({ type: "approve", runId: id, callId, title, description });
     });
 
+    /** Asks the user a question and waits for the answer, up to the approval timeout. */
+    const questions = options.questions;
+    let asked_count = 0;
+    const askUser = (question: string) => new Promise<string>((resolve) => {
+      if (!questions || options.denyApprovals) return resolve("No one can answer right now. Continue with what you know and say what is unconfirmed.");
+      const callId = `${id}-q${++asked_count}`;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answer = (text: string) => {
+        if (timer) clearTimeout(timer);
+        questions.delete(callId);
+        signal.removeEventListener("abort", onAbort);
+        send({ type: "answered", callId, answer: text });
+        resolve(text);
+      };
+      const onAbort = () => answer("The run was stopped before the user answered.");
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (options.approvalTimeoutMs) timer = setTimeout(() => answer("No answer in time. Continue with what you know and say what is unconfirmed."), options.approvalTimeoutMs);
+      questions.set(callId, { question, resolve: answer });
+      send({ type: "question", callId, question });
+    });
+
     let delegations = 0;
     let spawned = 0;
     interface Worker {
@@ -183,6 +213,10 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
       let system = `${worker.system}${context}\n\n${skillIndex(packs)}${skills}`;
       let tools = availableTools(ctx, worker.capabilities, input.permissions, packs.length > 0, latest, hasResearch).concat(mcpTools, teamTools(others)
         .map((t) => ({ ...t, parameters: t.parameters as Tool["parameters"], capability: [], step: "tool" as const, label: "Asking an agent", approval: "ask an agent" })));
+      // Agents can stop and ask the user; chat keeps its tool list as it is.
+      if (input.agentId && !input.planOnly && !options.denyApprovals) {
+        tools.push({ ...askUserTool, parameters: askUserTool.parameters as Tool["parameters"], capability: [], step: "tool", label: "Asking you", approval: "ask you" });
+      }
       if (worker.spawns && !input.planOnly) {
         tools.push({ ...subagentToolFor(limits.parallelSubagents), parameters: subagentToolFor(limits.parallelSubagents).parameters as Tool["parameters"], capability: [], step: "tool", label: "Starting subagents", approval: "start subagents" });
       }
@@ -202,6 +236,13 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
       let writing: ReturnType<typeof step> | undefined;
       for (let round = 0; ; round++) {
         if (round === limits.steps) throw new AppError(502, "step_limit");
+        // What the user typed while the run was working becomes the newest instruction.
+        if (!asked && options.steer?.length) {
+          for (const text of options.steer.splice(0)) {
+            worker.turns.push({ role: "user", content: `The user interrupted the run with new instructions:\n\n${text}` });
+            send({ type: "steered", text });
+          }
+        }
         checkBudget();
         // A long conversation is summarized instead of being rejected by the provider.
         if (worker.turns.reduce((n, t) => n + t.content.length, 0) > CONTEXT_CHARS) await compact(worker);
@@ -255,6 +296,7 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
             const act = async (): Promise<{ output: string; failed: boolean }> => {
               if (external) return mcp!.call(external, args, signal);
               if (call.name === "run_subagents") return subagents(worker, args.tasks);
+              if (call.name === "ask_user") return { output: await askUser(String(args.question ?? "What should I do?")), failed: false };
               if (call.name !== "ask_agent") return executeTool(ctx, userId, call.name, args, signal, cite, packs, worker.scope);
               if (!member) return { output: `There is no agent "${String(args.agent_id)}" that you can ask.`, failed: true };
               if (++delegations > limits.delegations) return { output: "The limit of requests to other agents has been reached. Finish with what you have.", failed: true };
