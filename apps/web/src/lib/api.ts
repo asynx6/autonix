@@ -46,7 +46,7 @@ export async function request(path: string, method = "GET", body?: unknown, init
 export const api = async <T>(path: string, method = "GET", body?: unknown): Promise<T> => (await request(path, method, body)).json() as Promise<T>;
 
 /** Calls `on` for every server-sent event until the stream ends. */
-async function readStream<T>(res: Response, on: (event: T) => void): Promise<void> {
+export async function readStream<T>(res: Response, on: (event: T) => void): Promise<void> {
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

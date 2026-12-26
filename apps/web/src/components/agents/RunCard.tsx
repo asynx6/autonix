@@ -20,8 +20,8 @@ export function useNow(active: boolean) {
   return n;
 }
 
-const tone = { running: "accent", done: "success", error: "danger", cancelled: "neutral" } as const;
-const label = { running: "Running", done: "Completed", error: "Failed", cancelled: "Cancelled" };
+const tone = { running: "accent", done: "success", error: "danger", cancelled: "neutral", interrupted: "warning" } as const;
+const label = { running: "Running", done: "Completed", error: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
 
 export function RunCard({ run, agent, onCancel, defaultOpen }: { run: AgentRun; agent?: Agent; onCancel?: (id: string) => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen ?? run.status === "running");

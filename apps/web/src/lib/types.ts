@@ -165,11 +165,16 @@ export interface AgentRun {
   id: string;
   agentId: string;
   task: string;
-  status: "running" | "done" | "error" | "cancelled";
+  status: "running" | "done" | "error" | "cancelled" | "interrupted";
   progress: number;
   startedAt: number;
   endedAt?: number;
   events: RunEvent[];
+  /** The report/text so far; kept so a replayed run reads like a live one. */
+  output?: string;
+  error?: string;
+  /** Last server event folded in; following resumes after it. */
+  seq?: number;
 }
 
 export interface WorkFile {

@@ -77,8 +77,8 @@ describe("host terminal", () => {
       messages: [{ role: "user", content: "send me a zip" }], temperature: 0.5, maxTokens: 256, stream: true,
       capabilities: ["files"], permissions: { fileRead: "allow", fileWrite: "allow", network: "allow", terminal: "allow" },
     }));
-    expect(events).toContainEqual({ type: "attachment", file: { name: "out/report.zip", size: 11 } });
-    expect(events.at(-1)).toEqual({ type: "done" });
+    expect(events).toContainEqual({ type: "attachment", file: { name: "out/report.zip", size: 11 }, seq: expect.any(Number) });
+    expect(events.at(-1)).toMatchObject({ type: "done" });
   });
 
   it("only answers requests addressed to this computer", async () => {

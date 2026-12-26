@@ -153,8 +153,8 @@ export function Badge({ tone = "neutral", children, icon: Icon, className }: { t
   );
 }
 
-export function StatusDot({ status }: { status: "idle" | "running" | "error" | "paused" | "done" | "cancelled" }) {
-  const c = { idle: "bg-subtle", running: "bg-accent", error: "bg-danger", paused: "bg-warning", done: "bg-success", cancelled: "bg-subtle" }[status];
+export function StatusDot({ status }: { status: "idle" | "running" | "error" | "paused" | "done" | "cancelled" | "interrupted" }) {
+  const c = { idle: "bg-subtle", running: "bg-accent", error: "bg-danger", paused: "bg-warning", done: "bg-success", cancelled: "bg-subtle", interrupted: "bg-warning" }[status];
   return (
     <span className="relative inline-flex h-2 w-2">
       {status === "running" && <motion.span className={cn("absolute inset-0 rounded-full", c)} animate={{ scale: [1, 2.4], opacity: [0.5, 0] }} transition={{ repeat: Infinity, duration: 1.5, ease: "easeOut" }} />}

@@ -90,7 +90,7 @@ describe("model runs", () => {
     provider.replies.push(textReply("Hello there"));
     const events = await readEvents<Event>(await api.request("POST", "/api/runs", run()));
     expect(events.filter((e) => e.type === "text").map((e) => e.delta).join("")).toBe("Hello there");
-    expect(events.at(-1)).toEqual({ type: "done" });
+    expect(events.at(-1)).toMatchObject({ type: "done" });
     expect(provider.requests.at(-1)!.headers.authorization).toBe("Bearer sk-test");
     expect(provider.requests.at(-1)!.body.tools).toBeUndefined();
   });
@@ -124,7 +124,8 @@ describe("model runs", () => {
     const api = await browser();
     provider.replies.push((res) => res.writeHead(401).end("sk-test is wrong"));
     const events = await readEvents<Event>(await api.request("POST", "/api/runs", run()));
-    expect(events.at(-1)).toEqual({ type: "error", message: "Test rejected the API key. Check it in Settings > Models." });
+    expect(events.find((e) => e.type === "error")).toEqual({ type: "error", message: "Test rejected the API key. Check it in Settings > Models.", seq: 2 });
+    expect(events.at(-1)).toMatchObject({ type: "done" });
   });
 
   it("tests a provider connection", async () => {
@@ -168,9 +169,12 @@ describe("agents as a team", () => {
     expect(events.map((e) => e.label)).toContain("Writer · Writing file");
 
     const files = await api.json<{ name: string; content: string }[]>("GET", "/api/files");
-    expect(Object.fromEntries(files.map((f) => [f.name, f.content]))).toEqual({
+    const written = Object.fromEntries(files.filter((f) => !f.name.includes("-report-")).map((f) => [f.name, f.content]));
+    expect(written).toEqual({
       "agents/a-lead/notes.md": "lead notes", "agents/a-writer/notes.md": "writer notes", "shared/draft.md": "draft",
     });
+    // The final report is saved for the agent that ran, and the run remembers it.
+    expect(files.some((f) => /^agents\/a-lead\/lead-report-[\d-]+\.md$/.test(f.name) && f.content === "All done")).toBe(true);
 
     const requests = provider.requests.slice(from);
     expect(toolNames(requests[0]!)).toContain("ask_agent");

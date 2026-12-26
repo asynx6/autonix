@@ -15,6 +15,7 @@ import { AppError } from "./errors.js";
 import { fileRoutes } from "./routes/files.js";
 import { researchRoutes } from "./routes/research.js";
 import { runRoutes } from "./routes/runs.js";
+import { stopAllAgentRuns } from "./runs/jobs.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { sessionRoutes, sessionToken } from "./routes/session.js";
 import { skillRoutes } from "./routes/skills.js";
@@ -119,6 +120,7 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
 
   app.addHook("preClose", async () => {
     for (const run of ctx.runs.values()) run.abort.abort();
+    await stopAllAgentRuns();
   });
   app.addHook("onClose", async () => {
     await closeBrowser();

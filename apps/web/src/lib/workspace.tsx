@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Agent, AgentRun, Project, RunEvent, WorkFile } from "./types";
-import { api, request, save, server, toBase64, headers, type ServerFile } from "./api";
-import { capabilities, checkProvider, runOnServer } from "./engine";
+import type { Agent, AgentRun, Project, WorkFile } from "./types";
+import { api, request, save, server, streamGet, toBase64, headers, type ServerFile } from "./api";
+import { applyServerEvent, replayRun, toAgentRun, type ServerRun, type ServerRunEvent } from "./runStream";
+import { capabilities, checkProvider } from "./engine";
 import { FILES_CHANGED } from "./events";
+import { refreshSkills } from "./skills";
+import { approvals } from "./approvals";
 import { useSettings } from "./settings";
 import { agentModel, agentSystem, buildTeam } from "./team";
 import { useToast } from "@/components/ui/Toast";
@@ -22,6 +25,7 @@ interface Ctx {
   removeAgent: (id: string) => void;
   startRun: (agentId: string, task: string) => string;
   cancelRun: (runId: string) => void;
+  removeRun: (runId: string) => void;
   clearRuns: () => void;
   addFiles: (fs: File[]) => void;
   createFile: (name: string, content: string) => void;
@@ -49,7 +53,8 @@ function load(): Persisted {
   return {
     projects: raw?.projects ?? [],
     agents: (raw?.agents ?? []).map((a: Agent) => ({ ...a, status: a.status === "running" ? "idle" : a.status })),
-    runs: (raw?.runs ?? []).map((r: AgentRun) => (r.status === "running" ? { ...r, status: "cancelled", endedAt: r.endedAt ?? Date.now() } : r)),
+    // Runs live on the server now; nothing from an old saved document is shown.
+    runs: [],
     files,
   };
 }
@@ -82,10 +87,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const aborts = useRef<Record<string, AbortController>>({});
   const images = useRef<Record<string, string>>({});
 
+  const followRef = useRef<((runId: string, agentId: string, after?: number) => Promise<void>) | null>(null);
+  const mutateRunRef = useRef<((runId: string, fn: (r: AgentRun) => AgentRun) => void) | null>(null);
+  const runsRef = useRef(state.runs);
+  runsRef.current = state.runs;
+
   const { projects, agents, runs } = state;
   useEffect(() => {
-    save("workspace", { projects, agents, runs: runs.slice(0, 30) });
+    save("workspace", { projects, agents });
   }, [projects, agents, runs]);
+
+  /** Runs live on the server: history comes from there, not from this browser. */
+  useEffect(() => {
+    let gone = false;
+    void api<{ runs: ServerRun[] }>("/api/runs")
+      .then(({ runs: serverRuns }) => {
+        if (gone) return;
+        const known = new Set(runsRef.current.map((r) => r.id));
+        const loaded = serverRuns.map(toAgentRun).filter((r) => !known.has(r.id));
+        // History already on the page (this tab just started or followed it) stays as it is.
+        setState((s) => ({ ...s, runs: [...s.runs, ...loaded] }));
+        for (const run of loaded) {
+          if (run.status === "running" && run.agentId) { void followRef.current?.(run.id, run.agentId); continue; }
+          // A finished run shows its steps again after a reload.
+          void api<{ events: ServerRunEvent[] }>(`/api/runs/${run.id}`)
+            .then(({ events }) => mutateRunRef.current?.(run.id, (r) => replayRun(r, events)))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, []);
 
   const fail = useCallback((title: string, error: unknown) => toast({ title, description: (error as Error).message, kind: "error" }), [toast]);
 
@@ -132,88 +164,116 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const removeAgent = useCallback((id: string) => patch((s) => ({ agents: s.agents.filter((a) => a.id !== id) })), [patch]);
 
   const mutateRun = useCallback((runId: string, fn: (r: AgentRun) => AgentRun) => setState((s) => ({ ...s, runs: s.runs.map((r) => (r.id === runId ? fn(r) : r)) })), []);
+  mutateRunRef.current = mutateRun;
 
-  /** Runs an agent on the server with its model and tools. */
-  const runAgent = useCallback(
-    async (runId: string, agent: Agent, task: string) => {
-      const st = sref.current;
-      const model = agentModel(agent, st);
+  /** Follows a run on the server: stored events first, then the live ones. */
+  const follow = useCallback(
+    async (runId: string, agentId: string, after = 0) => {
       const ctrl = new AbortController();
       aborts.current[runId] = ctrl;
-      let report = "";
-      let count = 0;
-      const ids = new Map<string, string>();
-      const event = (e: RunEvent) => mutateRun(runId, (r) => ({ ...r, events: [...r.events, e], progress: Math.min(92, 8 + ++count * 9) }));
-      const finish = (status: "done" | "error", label: string, detail?: string) => {
-        mutateRun(runId, (r) => ({ ...r, status, endedAt: Date.now(), progress: status === "done" ? 100 : r.progress, events: [...r.events, { id: uid("e"), kind: status, label, detail, at: Date.now(), status }] }));
-        setState((s) => ({ ...s, agents: s.agents.map((a) => (a.id === agent.id ? { ...a, status: status === "done" ? "idle" : "error" } : a)) }));
-        if (sref.current.notifications.agentRuns) toast({ title: status === "done" ? "Agent run finished" : "Agent run failed", description: agent.name, kind: status === "done" ? "success" : "error" });
+      const stepIds = new Map<string, string>();
+      let failed: string | undefined;
+      const asked = new Set<string>();
+      const ask = (callId: string, title: string, description: string) => {
+        if (asked.has(callId)) return;
+        asked.add(callId);
+        const item = { title, description, answer: (approved: boolean) => void api(`/api/runs/${runId}/approve`, "POST", { callId, approved }).catch(() => {}) };
+        approvals.ask(item);
+        ctrl.signal.addEventListener("abort", () => approvals.settle(item, false), { once: true });
       };
+      // Questions that were waiting while no tab was open are asked again.
       try {
-        if (!model) throw new Error("This agent's model is not available. Connect one in Settings > Models, or choose another in the agent's settings.");
-        checkProvider(model.provider);
-        await runOnServer(
-          {
-            provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
-            model: model.id,
-            system: agentSystem(agent, st),
-            agentId: agent.id,
-            subagents: st.tools.subagents,
-            team: buildTeam(agentsRef.current, st),
-            messages: [{ role: "user", content: task }],
-            temperature: st.temperature,
-            maxTokens: st.maxTokens,
-            stream: st.stream,
-            capabilities: capabilities(st, agent.tools as ("search" | "files" | "terminal" | "code")[]),
-            permissions: st.permissions,
-            mcp: st.mcpServers.filter((m) => m.enabled && m.name),
-          },
-          ctrl.signal,
-          (e) => {
-            if (e.type === "step") {
-              if (e.kind === "write") return;
-              const id = uid("e");
-              ids.set(e.id, id);
-              event({ id, kind: e.kind, label: e.label, detail: e.detail, at: Date.now(), status: "running" });
-            } else if (e.type === "stepEnd") {
-              const id = ids.get(e.id);
-              if (id) mutateRun(runId, (r) => ({ ...r, events: r.events.map((x) => (x.id === id ? { ...x, status: e.status } : x)) }));
-            } else if (e.type === "text") report += e.delta;
-          },
-        );
-        // The full report is kept as a file, where it can be previewed and downloaded.
-        const name = `agents/${agent.id}/${agent.name.replace(/[^\w-]+/g, "-").toLowerCase()}-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.md`;
-        await api("/api/files", "PUT", { name, data: await toBase64(new Blob([report])) });
-        await reload();
-        finish("done", "Run completed", `Report saved to ${name}`);
-      } catch (e) {
-        if (!ctrl.signal.aborted) finish("error", "Run stopped", (e as Error).message);
+        const view = await api<{ pendingApprovals: { callId: string; title: string; description: string }[] }>(`/api/runs/${runId}`);
+        for (const p of view.pendingApprovals) ask(p.callId, p.title, p.description);
+      } catch { /* the stream reports what is left */ }
+      try {
+        await streamGet<ServerRunEvent>(`/api/runs/${runId}/events?after=${after}`, ctrl.signal, (e) => {
+          if (e.type === "approve") { ask(e.callId, e.title, e.description); return; }
+          mutateRun(runId, (r) => applyServerEvent(r, e, stepIds));
+          if (e.type === "error") failed = e.message;
+          if (e.type === "files" || e.type === "attachment") void reload().catch(() => {});
+          if (e.type === "skills") void refreshSkills().catch(() => {});
+          if (e.type === "done") {
+            setState((s) => ({ ...s, agents: s.agents.map((a) => (a.id === agentId ? { ...a, status: failed ? "error" : "idle" } : a)) }));
+            if (sref.current.notifications.agentRuns) {
+              const name = agentsRef.current.find((a) => a.id === agentId)?.name ?? "Agent";
+              toast({ title: failed ? "Agent run failed" : "Agent run finished", description: name, kind: failed ? "error" : "success" });
+            }
+          }
+        });
+      } catch {
+        // The connection dropped; the run keeps going on the server and history stays.
       } finally {
         delete aborts.current[runId];
       }
     },
     [mutateRun, reload, toast],
   );
+  followRef.current = follow;
 
   const startRun = useCallback(
     (agentId: string, task: string) => {
       const runId = uid("r");
       const agent = state.agents.find((a) => a.id === agentId);
+      const st = sref.current;
       const t0 = Date.now();
       setState((s) => ({
         ...s,
         runs: [{ id: runId, agentId, task, status: "running", progress: 2, startedAt: t0, events: [] }, ...s.runs],
         agents: s.agents.map((a) => (a.id === agentId ? { ...a, status: "running", lastRunAt: t0 } : a)),
       }));
-
-      if (agent) void runAgent(runId, agent, task);
+      if (!agent) return runId;
+      const model = agentModel(agent, st);
+      if (!model) {
+        toast({ title: "Agent not started", description: "This agent's model is not available.", kind: "error" });
+        return runId;
+      }
+      try {
+        checkProvider(model.provider);
+      } catch (error) {
+        toast({ title: "Agent not started", description: (error as Error).message, kind: "error" });
+        return runId;
+      }
+      const body = {
+        provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
+        model: model.id,
+        system: agentSystem(agent, st),
+        agentId: agent.id,
+        subagents: st.tools.subagents,
+        team: buildTeam(agentsRef.current, st),
+        messages: [{ role: "user", content: task }],
+        temperature: st.temperature,
+        maxTokens: st.maxTokens,
+        stream: st.stream,
+        capabilities: capabilities(st, agent.tools as ("search" | "files" | "terminal" | "code")[]),
+        permissions: st.permissions,
+        mcp: st.mcpServers.filter((m) => m.enabled && m.name),
+      };
+      void request("/api/runs", "POST", body)
+        .then(async (res) => {
+          const serverId = res.headers.get("x-run-id");
+          await res.body?.cancel();
+          if (!serverId) throw new Error("The server did not start the run.");
+          // Replace the local placeholder with the server's run, then follow it.
+          setState((s) => ({
+            ...s,
+            runs: s.runs.map((r) => (r.id === runId ? { ...r, id: serverId } : r)),
+          }));
+          void follow(serverId, agent.id);
+        })
+        .catch((error: unknown) => {
+          const msg = (error as Error).message || "The run could not be started.";
+          mutateRun(runId, (r) => ({ ...r, status: "error", endedAt: Date.now(), error: msg, events: [...r.events, { id: uid("e"), kind: "error", label: "Run failed", detail: msg, at: Date.now(), status: "error" }] }));
+          toast({ title: "Agent not started", description: msg, kind: "error" });
+        });
       return runId;
     },
-    [state.agents, runAgent],
+    [follow, mutateRun, state.agents, toast],
   );
 
   const cancelRun = useCallback((runId: string) => {
     aborts.current[runId]?.abort();
+    void api(`/api/runs/${runId}/cancel`, "POST").catch(() => {});
     setState((s) => {
       const run = s.runs.find((r) => r.id === runId);
       return {
@@ -223,7 +283,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       };
     });
   }, []);
-  const clearRuns = useCallback(() => patch((s) => ({ runs: s.runs.filter((r) => r.status === "running") })), [patch]);
+  const removeRun = useCallback((runId: string) => {
+    setState((s) => ({ ...s, runs: s.runs.filter((r) => r.id !== runId) }));
+    void api(`/api/runs/${runId}`, "DELETE").catch(() => {});
+  }, []);
+  const clearRuns = useCallback(() => {
+    for (const run of runsRef.current) {
+      if (run.status !== "running" && /^[0-9a-f-]{36}$/i.test(run.id)) {
+        void api(`/api/runs/${run.id}`, "DELETE").catch(() => {});
+      }
+    }
+    patch((s) => ({ runs: s.runs.filter((r) => r.status === "running") }));
+  }, [patch]);
 
   const addFiles = useCallback(
     (fs: File[]) => {
@@ -266,8 +337,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, clearRuns, addFiles, createFile, removeFile, renameFile }),
-    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, clearRuns, addFiles, createFile, removeFile, renameFile],
+    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, addFiles, createFile, removeFile, renameFile }),
+    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, addFiles, createFile, removeFile, renameFile],
   );
   return <WsCtx.Provider value={value}>{children}</WsCtx.Provider>;
 }
