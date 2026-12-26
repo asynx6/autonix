@@ -1,7 +1,7 @@
 import { useCopy } from "@/lib/hooks";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, Bot, Check, Clock, Code, Copy, Users, Folder, Globe, MoreHorizontal, Pencil, Play, Plus, Terminal, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bot, Check, Clock, Code, Copy, Users, Folder, Globe, MoreHorizontal, Pencil, Play, Plus, Sparkles, Terminal, Trash2, type LucideIcon } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/layout/PageHeader";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Badge, EmptyState, Field, Input, Select, StatusDot, Switch, Textarea } from "@/components/ui/Controls";
@@ -11,12 +11,15 @@ import { useToast } from "@/components/ui/Toast";
 import { RunCard } from "@/components/agents/RunCard";
 import { useWorkspace } from "@/lib/workspace";
 import { api } from "@/lib/api";
+import { cn } from "@/utils/cn";
 import { listModels, useSettings } from "@/lib/settings";
 import { navigate, useRoute } from "@/lib/router";
 import { iconFor } from "@/lib/icons";
 import { timeAgo } from "@/lib/format";
 import { fadeUp, stagger } from "@/lib/motion";
 import type { Agent } from "@/lib/types";
+import { TEMPLATES, TEAM, agentFromTemplate, templateById } from "@/lib/templates";
+import { agentModel } from "@/lib/team";
 
 export const TOOL_DEFS: { id: string; label: string; icon: LucideIcon; desc: string }[] = [
   { id: "search", label: "Web search", icon: Globe, desc: "Search and read web pages" },
@@ -48,6 +51,46 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
   const [model, setModel] = useState(initial?.model ?? settings.model);
   const [tools, setTools] = useState<string[]>(initial?.tools ?? ["files"]);
   const [asks, setAsks] = useState(initial?.asks !== false);
+  const [improving, setImproving] = useState(false);
+  const [template, setTemplate] = useState<string>(initial ? "" : "");
+  const pickTemplate = (id: string) => {
+    setTemplate(id);
+    const t = templateById(id);
+    if (!t) return;
+    const built = agentFromTemplate(t, name || t.name);
+    if (!name) setName(t.name);
+    if (!description) setDescription(t.description);
+    setInstructions(built.instructions);
+    setTools(built.tools);
+  };
+  /** The model rewrites the short description into full instructions; the user edits before saving. */
+  const improve = async () => {
+    if (!description.trim()) return;
+    const draft: Agent = { id: "draft", name: name || "Agent", description, instructions, model: "", tools, asks, status: "idle", icon: "bot" };
+    const model = agentModel(draft, settings) ?? listModels(settings.providers).find((m) => m.value === settings.model);
+    if (!model) {
+      toast({ title: "Connect a model first", description: "Improve instructions needs a model in Settings > Models.", kind: "error" });
+      return;
+    }
+    if (!model.provider.apiKey && !/localhost|127\.0\.0\.1/.test(model.provider.baseUrl)) {
+      toast({ title: "Connect a model first", description: "Improve instructions needs a model in Settings > Models.", kind: "error" });
+      return;
+    }
+    setImproving(true);
+    try {
+      const { instructions: next } = await api<{ instructions: string }>("/api/agents/improve-instructions", "POST", {
+        provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
+        model: model.id, name: name.trim(), description: description.trim(), current: instructions,
+      });
+      setInstructions(next);
+      toast({ title: "Instructions drafted", description: "Edit them if you like, then save." });
+    } catch (error) {
+      const detail = (error as { detail?: string; message?: string }).detail ?? (error as Error).message;
+      toast({ title: "Could not improve the instructions", description: detail, kind: "error" });
+    } finally {
+      setImproving(false);
+    }
+  };
   const save = () => {
     if (!name.trim()) return;
     const data = { name: name.trim(), description, instructions, model, tools, asks };
@@ -59,6 +102,19 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
   return (
     <Dialog open={open} onClose={onClose} title={initial ? "Configure agent" : "New agent"} description="Define what the agent does and which tools it may use." size="lg" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={save}>{initial ? "Save changes" : "Create agent"}</Button></>}>
       <div className="space-y-4 pt-1">
+        {!initial && (
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-muted">Start from a template</span>
+            <div className="flex flex-wrap gap-1.5">
+              {TEMPLATES.map((t) => (
+                <button key={t.id} type="button" onClick={() => pickTemplate(t.id)} aria-pressed={template === t.id}
+                  className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors", template === t.id ? "border-accent bg-accent-soft text-accent-text" : "border-border text-muted hover:bg-hover hover:text-fg")}>
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><Input data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Release manager" /></Field>
           <Field label="Model">
@@ -66,7 +122,13 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
           </Field>
         </div>
         <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line summary" /></Field>
-        <Field label="Instructions"><Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="How should this agent behave?" /></Field>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted">Instructions</span>
+            <Button size="sm" variant="ghost" icon={Sparkles} loading={improving} disabled={!description.trim() || improving} onClick={improve}>Improve instructions</Button>
+          </div>
+          <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="How should this agent behave? Describe it in a sentence and press Improve instructions." />
+        </div>
         <div>
           <span className="mb-1.5 block text-xs font-medium text-muted">Tools</span>
           <div className="divide-y divide-border rounded-lg border border-border">
@@ -194,15 +256,26 @@ function AgentDetail({ id }: { id: string }) {
 
 export function AgentsPage() {
   const route = useRoute();
-  const { agents } = useWorkspace();
+  const { agents, addAgent } = useWorkspace();
+  const { toast } = useToast();
   const [create, setCreate] = useState(false);
   const [run, setRun] = useState<Agent | null>(null);
   const { runs } = useWorkspace();
+  /** The team template: a lead, a builder, a reviewer and a web tester, added together. */
+  const makeTeam = () => {
+    for (const member of TEAM) {
+      const t = templateById(member.template);
+      if (!t) continue;
+      const built = agentFromTemplate(t, member.name, member.instructions ?? t.instructions);
+      addAgent({ ...built, description: member.description });
+    }
+    toast({ title: "Team added", description: `${TEAM.length} agents created: ${TEAM.map((m) => m.name).join(", ")}.` });
+  };
   const counts = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, runs.filter((r) => r.agentId === a.id).length])), [agents, runs]);
   if (route.param) return <AgentDetail id={route.param} />;
   return (
     <>
-      <PageHeader title="Agents" subtitle={`${agents.length} configured`} actions={<><Button icon={Clock} onClick={() => navigate("/activity")} className="hidden sm:inline-flex">Activity</Button><Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>New agent</Button></>} />
+      <PageHeader title="Agents" subtitle={`${agents.length} configured`} actions={<><Button icon={Clock} onClick={() => navigate("/activity")} className="hidden sm:inline-flex">Activity</Button><Button icon={Users} onClick={makeTeam}>New team</Button><Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>New agent</Button></>} />
       <PageBody wide>
         <p className="mb-6 max-w-2xl text-[13px] text-muted">Agents work through multi-step tasks with the tools you grant them. Every step is recorded in the activity log.</p>
         {agents.length === 0 ? (

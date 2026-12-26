@@ -530,6 +530,35 @@ try {
     await page.getByRole("button", { name: /Clear/ }).click();
     await expect(page.getByText("No agent activity yet")).toBeVisible();
   });
+  await check("templates: pick one, improve the instructions, and the team template", async () => {
+    await go("/agents");
+    await page.getByRole("button", { name: "New agent" }).first().click();
+    await dialog.getByRole("button", { name: "Programmer", exact: true }).click();
+    await expect(dialog.getByPlaceholder(/How should this/)).toHaveValue(/You are a programmer/);
+    await expect(dialog.getByRole("textbox").first()).toHaveValue("Programmer");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // Improve instructions: the model's reply lands in the textarea and can be edited.
+    queue = [[null, {}, "IMPROVED-INSTRUCTIONS"]];
+    await page.getByRole("button", { name: "New agent" }).first().click();
+    const second = page.getByRole("dialog").last();
+    await second.getByRole("textbox").first().fill("Release captain");
+    await second.getByPlaceholder("One line summary").fill("Ships releases");
+    await second.getByRole("button", { name: "Improve instructions" }).click();
+    await expect(second.getByPlaceholder(/How should this/)).toHaveValue("IMPROVED-INSTRUCTIONS");
+    await second.getByPlaceholder(/How should this/).fill("IMPROVED-AND-EDITED");
+    await second.getByRole("button", { name: "Create agent" }).click();
+    await expect(page.getByRole("heading", { name: "Release captain" })).toBeVisible();
+    await expect(page.getByText("IMPROVED-AND-EDITED")).toBeVisible();
+
+    // The team template adds four agents at once.
+    await go("/agents");
+    await page.getByRole("button", { name: "New team" }).click();
+    await expect(page.getByText("Team added").first()).toBeVisible();
+    for (const name of ["Team lead", "Builder", "Reviewer", "Web tester"]) {
+      await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    }
+  });
   await check("limits: capped in Settings, memory shown and cleared on the agent page", async () => {
     await go("/settings/limits");
     const steps = page.getByRole("spinbutton", { name: "Steps" });
