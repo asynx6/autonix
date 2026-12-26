@@ -29,6 +29,8 @@ export interface RunOptions {
   signal: AbortSignal;
   approvals: Map<string, PendingApproval>;
   approvalTimeoutMs?: number;
+  /** Scheduled runs cannot ask: anything that would need approval is refused at once. */
+  denyApprovals?: boolean;
 }
 
 const connection = (provider: RunInput["provider"], input: { temperature: number; maxTokens: number; stream: boolean }): ProviderConnection => ({
@@ -203,7 +205,7 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
           const end = step(tool?.step ?? "tool", prefix + (member ? `Asking ${member.name}` : tool?.label ?? call.name), (member ? String(args.message ?? "") : target).slice(0, 80));
           let result: { output: string; failed: boolean };
           if (!tool) result = { output: `The tool "${call.name}" is not available.`, failed: true };
-          else if (needsApproval(tool) && !(await approve(tool, target, worker.name ?? self?.name ?? "The assistant"))) {
+          else if (needsApproval(tool) && (options.denyApprovals || !(await approve(tool, target, worker.name ?? self?.name ?? "The assistant")))) {
             result = { output: "The user declined this action.", failed: true };
           } else {
             signal.throwIfAborted();

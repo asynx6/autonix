@@ -175,6 +175,9 @@ export interface AgentRun {
   error?: string;
   /** Last server event folded in; following resumes after it. */
   seq?: number;
+  /** Set for runs a schedule started; `seen` is false until the user opens the history. */
+  scheduleId?: string | null;
+  seen?: boolean;
 }
 
 export interface WorkFile {

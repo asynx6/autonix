@@ -530,6 +530,34 @@ try {
     await page.getByRole("button", { name: /Clear/ }).click();
     await expect(page.getByText("No agent activity yet")).toBeVisible();
   });
+  await check("schedules: create one, run it now, and the run is marked new until seen", async () => {
+    await go("/schedules");
+    await page.getByRole("button", { name: "New schedule" }).first().click();
+    await dialog.getByPlaceholder(/What should the agent do/).fill("nightly digest");
+    await dialog.getByRole("button", { name: "Create schedule" }).click();
+    await expect(page.getByText("nightly digest").first()).toBeVisible();
+    await expect(page.getByText("Active").first()).toBeVisible();
+    await expect(page.getByText(/Daily at 09:00/)).toBeVisible();
+    // Reload: the schedule comes from the server.
+    await page.reload();
+    await expect(page.getByText("nightly digest").first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Run now" }).first().click();
+    await expect(page.getByText(/Report saved to agents\/[\w-]+\//)).toBeVisible({ timeout: 20_000 });
+    await go("/activity");
+    await expect(page.getByText("New", { exact: true }).first()).toBeVisible();
+    // Opening the page marks them seen; a reload shows them without "New".
+    await page.waitForTimeout(2_600);
+    await page.reload();
+    await expect(page.getByText("nightly digest").first()).toBeVisible();
+    await expect(page.getByText("New", { exact: true })).toHaveCount(0);
+
+    await go("/schedules");
+    await page.getByRole("button", { name: "Schedule options" }).first().click();
+    await page.getByRole("menuitem", { name: "Delete schedule" }).click();
+    await dialog.getByRole("button", { name: "Delete schedule" }).click();
+    await expect(page.getByText("nightly digest")).toHaveCount(0);
+  });
   await check("addresses: clean URLs that survive a reload, and old links still work", async () => {
     await newChat(); await mode("Ask"); await send("address-subject");
     await expect(page).toHaveURL(/\/conversation\/[^/#]+$/);

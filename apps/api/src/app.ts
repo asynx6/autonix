@@ -16,8 +16,10 @@ import { fileRoutes } from "./routes/files.js";
 import { researchRoutes } from "./routes/research.js";
 import { runRoutes } from "./routes/runs.js";
 import { stopAllAgentRuns } from "./runs/jobs.js";
+import { resumeSchedules, startScheduler, stopScheduler } from "./schedules/scheduler.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { sessionRoutes, sessionToken } from "./routes/session.js";
+import { scheduleRoutes } from "./routes/schedules.js";
 import { skillRoutes } from "./routes/skills.js";
 import { stateRoutes } from "./routes/state.js";
 import { terminalRoutes } from "./routes/terminal.js";
@@ -89,7 +91,7 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof AppError) {
       // A failed install says why (git or npm output), which the user needs to fix it.
-      return reply.status(error.status).send({ code: error.code, ...(error.code === "skill_install_failed" && { detail: error.message }) });
+      return reply.status(error.status).send({ code: error.code, ...((error.code === "skill_install_failed" || error.code === "invalid_schedule") && { detail: error.message }) });
     }
     if (error instanceof ZodError) return reply.status(400).send({ code: "invalid_input" });
     if (error.statusCode && error.statusCode < 500) {
@@ -111,6 +113,7 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
   await researchRoutes(app, ctx);
   await skillRoutes(app, ctx);
   await mcpRoutes(app, ctx);
+  await scheduleRoutes(app, ctx);
 
   if (existsSync(webRoot)) await app.register(fastifyStatic, { root: webRoot });
   app.setNotFoundHandler((request, reply) => {
@@ -118,7 +121,11 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
     return reply.status(404).send({ code: "not_found" });
   });
 
+  await resumeSchedules(ctx);
+  startScheduler(ctx);
+
   app.addHook("preClose", async () => {
+    stopScheduler();
     for (const run of ctx.runs.values()) run.abort.abort();
     await stopAllAgentRuns();
   });

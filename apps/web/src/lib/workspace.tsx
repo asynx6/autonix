@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Agent, AgentRun, Project, WorkFile } from "./types";
+import type { Settings } from "./types";
 import { api, request, save, server, streamGet, toBase64, headers, type ServerFile } from "./api";
 import { applyServerEvent, replayRun, toAgentRun, type ServerRun, type ServerRunEvent } from "./runStream";
 import { capabilities, checkProvider } from "./engine";
@@ -27,6 +28,7 @@ interface Ctx {
   cancelRun: (runId: string) => void;
   removeRun: (runId: string) => void;
   clearRuns: () => void;
+  markSeen: () => void;
   addFiles: (fs: File[]) => void;
   createFile: (name: string, content: string) => void;
   removeFile: (id: string) => void;
@@ -73,6 +75,27 @@ function upload(file: File, progress: (percent: number) => void): Promise<void> 
         xhr.send(JSON.stringify({ name: file.name, data }));
       }),
   );
+}
+
+/** The request the server runs for this agent and task: model, instructions, tools, permissions. */
+export function runRequest(agent: Agent, task: string, st: Settings, agents: Agent[]) {
+  const model = agentModel(agent, st);
+  if (!model) throw new Error("This agent's model is not available.");
+  return {
+    provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
+    model: model.id,
+    system: agentSystem(agent, st),
+    agentId: agent.id,
+    subagents: st.tools.subagents,
+    team: buildTeam(agents, st),
+    messages: [{ role: "user", content: task }],
+    temperature: st.temperature,
+    maxTokens: st.maxTokens,
+    stream: st.stream,
+    capabilities: capabilities(st, agent.tools as ("search" | "files" | "terminal" | "code")[]),
+    permissions: st.permissions,
+    mcp: st.mcpServers.filter((m) => m.enabled && m.name),
+  };
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
@@ -234,21 +257,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         toast({ title: "Agent not started", description: (error as Error).message, kind: "error" });
         return runId;
       }
-      const body = {
-        provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
-        model: model.id,
-        system: agentSystem(agent, st),
-        agentId: agent.id,
-        subagents: st.tools.subagents,
-        team: buildTeam(agentsRef.current, st),
-        messages: [{ role: "user", content: task }],
-        temperature: st.temperature,
-        maxTokens: st.maxTokens,
-        stream: st.stream,
-        capabilities: capabilities(st, agent.tools as ("search" | "files" | "terminal" | "code")[]),
-        permissions: st.permissions,
-        mcp: st.mcpServers.filter((m) => m.enabled && m.name),
-      };
+      const body = runRequest(agent, task, st, agentsRef.current);
       void request("/api/runs", "POST", body)
         .then(async (res) => {
           const serverId = res.headers.get("x-run-id");
@@ -296,6 +305,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     patch((s) => ({ runs: s.runs.filter((r) => r.status === "running") }));
   }, [patch]);
 
+  const markSeen = useCallback(() => {
+    setState((s) => ({ ...s, runs: s.runs.map((r) => (r.seen === false ? { ...r, seen: true } : r)) }));
+    void api("/api/runs/seen", "POST", {}).catch(() => {});
+  }, []);
   const addFiles = useCallback(
     (fs: File[]) => {
       fs.forEach((file) => {
@@ -337,8 +350,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, addFiles, createFile, removeFile, renameFile }),
-    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, addFiles, createFile, removeFile, renameFile],
+    () => ({ ...state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, addFiles, createFile, removeFile, renameFile }),
+    [state, addProject, updateProject, removeProject, addAgent, updateAgent, removeAgent, startRun, cancelRun, removeRun, clearRuns, markSeen, addFiles, createFile, removeFile, renameFile],
   );
   return <WsCtx.Provider value={value}>{children}</WsCtx.Provider>;
 }

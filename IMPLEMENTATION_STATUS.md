@@ -6,6 +6,7 @@
 | Projects: instructions, colour, star, attached files | Working; attached text files are included in the prompt |
 | Skills | Ten built-in packs, loaded on demand. Loading and two of their scripts/CLIs are tested; how well a real model follows them is not |
 | Agents and activity | Working with a connected model: progress, events, cancel, history; the report is saved as a file. Runs are background jobs on the server, stored encrypted per user, replayable after a reload, and survive a closed tab; a pending approval waits up to ten minutes. A run left running by a restart is marked interrupted. |
+| Schedules | Per agent: once, daily, weekly, or cron in the user's timezone; pause, edit, run now, delete. No overlap: a schedule skipped while its earlier run is still going. A firing missed while the server was down runs once. The run request (including the provider key) is encrypted per user and deleted with the schedule. Scheduled runs never ask for approval: only the permissions allowed on the schedule work, the rest are refused; terminal and file writes are off by default. Runs they start are marked "New" in the activity log until opened. |
 | Terminal | Sandboxed shell, one command at a time |
 | Files | Upload, preview, download, rename, delete |
 | Research | Uses the server's own browser; automated tests use a local stand-in search page. Public search engines may block automated visits |

@@ -40,6 +40,7 @@ export function RunCard({ run, agent, onCancel, defaultOpen }: { run: AgentRun; 
             <StatusDot status={run.status} />
             <span className="text-[13px] font-medium">{agent?.name ?? "Deleted agent"}</span>
             <Badge tone={tone[run.status]}>{label[run.status]}</Badge>
+            {run.seen === false && <Badge tone="accent">New</Badge>}
             <span className="text-xs text-subtle">{timeAgo(run.startedAt)}</span>
           </div>
           <p className="mt-1 break-words text-[13px] text-muted">{run.task}</p>

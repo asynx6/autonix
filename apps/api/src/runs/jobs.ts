@@ -30,7 +30,7 @@ export function subscribe(runId: string, listener: (event: StoredEvent) => void)
   return () => void job.listeners.delete(listener);
 }
 
-export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput): void {
+export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, options: { denyApprovals?: boolean } = {}): void {
   const abort = new AbortController();
   const job: Job = { userId: run.userId, abort, approvals: new Map(), listeners: new Set(), closed: false, done: Promise.resolve() };
   jobs.set(run.id, job);
@@ -58,6 +58,7 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput): voi
         signal: abort.signal,
         approvals: job.approvals,
         approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
+        denyApprovals: options.denyApprovals,
       });
       await chain;
       await finishAgentRun(ctx, ref, "done", { inputTokens, outputTokens });

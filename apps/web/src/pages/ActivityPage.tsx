@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Activity, AlertTriangle, CheckCircle2, Loader2, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/layout/PageHeader";
@@ -18,7 +18,7 @@ function Stat({ icon: Icon, label, value, tone }: { icon: LucideIcon; label: str
 }
 
 export function ActivityPage() {
-  const { runs, agents, cancelRun, clearRuns } = useWorkspace();
+  const { runs, agents, cancelRun, clearRuns, markSeen } = useWorkspace();
   const [tab, setTab] = useState<"all" | "running" | "done" | "error">("all");
   const filtered = runs.filter((r) => tab === "all" || (tab === "done" ? r.status === "done" : tab === "error" ? r.status === "error" || r.status === "cancelled" : r.status === tab));
   const running = runs.filter((r) => r.status === "running").length;
@@ -26,9 +26,19 @@ export function ActivityPage() {
   const failed = runs.filter((r) => r.status === "error").length;
   const calls = runs.reduce((n, r) => n + r.events.filter((e) => ["tool", "file", "search"].includes(e.kind)).length, 0);
 
+  // Runs a schedule made show "New" until the user has looked at this page.
+  const unseen = runs.filter((r) => r.seen === false).length;
+  const marked = useRef(false);
+  useEffect(() => {
+    if (!unseen || marked.current) return;
+    // Seen once the page has been on screen for a moment, so the "New" badge is visible first.
+    const timer = window.setTimeout(() => { marked.current = true; markSeen(); }, 2_000);
+    return () => window.clearTimeout(timer);
+  }, [unseen, markSeen]);
+
   return (
     <>
-      <PageHeader title="Agent activity" subtitle="Execution, tool calls, and errors" actions={runs.length > 0 && <Button icon={Trash2} onClick={clearRuns} className="hidden sm:inline-flex">Clear finished</Button>} />
+      <PageHeader title="Agent activity" subtitle={unseen ? `${unseen} new from schedules` : "Execution, tool calls, and errors"} actions={runs.length > 0 && <Button icon={Trash2} onClick={clearRuns} className="hidden sm:inline-flex">Clear finished</Button>} />
       <PageBody>
         <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat icon={Loader2} label="Running" value={running} tone="text-accent" />

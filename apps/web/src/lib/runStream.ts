@@ -23,6 +23,8 @@ export interface ServerRun {
   outputTokens: number;
   createdAt: string;
   finishedAt: string | null;
+  scheduleId?: string | null;
+  seen?: boolean;
 }
 
 const id = (p: string) => `${p}-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -40,6 +42,8 @@ export function toAgentRun(run: ServerRun): AgentRun {
     startedAt: Date.parse(run.createdAt),
     ...(run.finishedAt ? { endedAt: Date.parse(run.finishedAt) } : {}),
     events: [],
+    ...(run.scheduleId !== undefined ? { scheduleId: run.scheduleId } : {}),
+    ...(run.seen !== undefined ? { seen: run.seen } : {}),
     ...(run.error ? { error: run.error } : {}),
   };
 }

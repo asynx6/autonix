@@ -31,6 +31,9 @@ export interface AgentRun {
   agentId: string | null;
   agentName: string;
   task: string;
+  scheduleId?: string | null;
+  /** False until the user has seen this run in the history (scheduled runs start unseen). */
+  seen?: boolean;
   status: RunStatus;
   error: string | null;
   inputTokens: number;
@@ -58,6 +61,7 @@ const unseal = (ctx: Context, run: RunRef, value: string | null) =>
 
 interface Row {
   id: string; user_id: string; agent_id: string | null; agent_name: string; task: string; request: string;
+  schedule_id?: string | null; seen?: boolean;
   status: RunStatus; error: string | null; input_tokens: number; output_tokens: number;
   created_at: Date | string; finished_at: Date | string | null;
 }
@@ -70,6 +74,8 @@ function toRun(ctx: Context, row: Row): AgentRun {
     agentId: row.agent_id,
     agentName: row.agent_name,
     task: unseal(ctx, ref, row.task) ?? "",
+    scheduleId: row.schedule_id ?? null,
+    seen: row.seen ?? true,
     status: row.status,
     error: unseal(ctx, ref, row.error),
     inputTokens: row.input_tokens,
@@ -79,16 +85,26 @@ function toRun(ctx: Context, row: Row): AgentRun {
   };
 }
 
-export async function createAgentRun(ctx: Context, userId: string, input: RunInput): Promise<AgentRun> {
+export async function createAgentRun(ctx: Context, userId: string, input: RunInput, options: { scheduleId?: string; seen?: boolean } = {}): Promise<AgentRun> {
   const id = randomUUID();
   const ref = { id, userId };
   const task = input.messages.findLast((m) => m.role === "user")?.content ?? "";
   const [row] = await ctx.db.query<Row>(
-    `INSERT INTO agent_runs (id, user_id, agent_id, agent_name, task, request, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'running') RETURNING *`,
+    `INSERT INTO agent_runs (id, user_id, agent_id, agent_name, task, request, status, schedule_id, seen)
+     VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8) RETURNING *`,
     [id, userId, input.agentId ?? null, input.team.find((m) => m.id === input.agentId)?.name ?? "",
-      seal(ctx, ref, task.slice(0, 2_000)), seal(ctx, ref, JSON.stringify(input))]);
+      seal(ctx, ref, task.slice(0, 2_000)), seal(ctx, ref, JSON.stringify(input)),
+      options.scheduleId ?? null, options.seen ?? true]);
   return toRun(ctx, row!);
+}
+
+/** Marks the runs of a schedule the user has looked at as seen. */
+export async function markRunsSeen(ctx: Context, userId: string, ids?: string[]): Promise<void> {
+  if (ids?.length) {
+    for (const id of ids) if (UUID.test(id)) await ctx.db.query("UPDATE agent_runs SET seen = true WHERE id = $1 AND user_id = $2", [id, userId]);
+    return;
+  }
+  await ctx.db.query("UPDATE agent_runs SET seen = true WHERE user_id = $1 AND seen = false", [userId]);
 }
 
 export async function getAgentRun(ctx: Context, userId: string, id: string): Promise<RunDetail | null> {

@@ -11,7 +11,7 @@ import { listModels, type ProviderConnection } from "../providers.js";
 import { activeCount, cancelAgentRun, isActive, jobApprovals, startAgentRun, stopForDelete, subscribe } from "../runs/jobs.js";
 import { runSchema } from "../runs/schema.js";
 import {
-  createAgentRun, deleteAgentRun, getAgentRun, interruptRunningAgentRuns, listAgentRuns, listRunEvents,
+  createAgentRun, deleteAgentRun, getAgentRun, interruptRunningAgentRuns, listAgentRuns, listRunEvents, markRunsSeen,
   type StoredEvent,
 } from "../runs/store.js";
 
@@ -96,6 +96,14 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
     const user = requireUser(request);
     const agentId = (request.query as { agentId?: unknown } | undefined)?.agentId;
     return { runs: await listAgentRuns(ctx, user.id, typeof agentId === "string" ? agentId : undefined) };
+  });
+
+  /** Marks runs as seen once the user opens the history. */
+  app.post("/api/runs/seen", async (request) => {
+    const user = requireUser(request);
+    const { ids } = z.object({ ids: z.array(z.string().max(60)).max(200).optional() }).parse(request.body ?? {});
+    await markRunsSeen(ctx, user.id, ids);
+    return { ok: true };
   });
 
   app.get("/api/runs/:id", async (request) => {
