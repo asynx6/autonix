@@ -14,16 +14,19 @@ export const MAX_PARALLEL = 4;
 export const MAX_SUBAGENTS = 8;
 
 /** Temporary helpers with the caller's model and tools, working side by side. */
-export const subagentTool: ToolSpec = {
+export const subagentTool: ToolSpec = subagentToolFor(MAX_PARALLEL);
+
+export function subagentToolFor(parallel: number): ToolSpec {
+  return {
   name: "run_subagents",
-  description: `Start up to ${MAX_PARALLEL} temporary subagents that work at the same time, and wait for all their results. Use it for independent parts of a larger task, such as researching several topics or reviewing from several angles; do small or step-by-step work yourself. Each subagent has your tools but sees only its task, so give it all the context it needs, and give different subagents different files to write.`,
+  description: `Start up to ${parallel} temporary subagents that work at the same time, and wait for all their results. Use it for independent parts of a larger task, such as researching several topics or reviewing from several angles; do small or step-by-step work yourself. Each subagent has your tools but sees only its task, so give it all the context it needs, and give different subagents different files to write.`,
   parameters: {
     type: "object",
     properties: {
       tasks: {
         type: "array",
         minItems: 1,
-        maxItems: MAX_PARALLEL,
+        maxItems: parallel,
         items: {
           type: "object",
           properties: { name: { type: "string", description: "Short name of the subagent's role" }, task: { type: "string", description: "What to do, with its context, and what to report back" } },
@@ -35,9 +38,12 @@ export const subagentTool: ToolSpec = {
     required: ["tasks"],
     additionalProperties: false,
   },
-};
+  };
+}
 
 export const subagentTasks = z.array(z.object({ name: z.string().min(1).transform((n) => n.slice(0, 40)), task: z.string().min(1).max(20_000) })).min(1).max(MAX_PARALLEL);
+/** The same, with the ceiling the user's settings allow. */
+export const subagentTasksFor = (parallel: number) => subagentTasks.max(parallel);
 
 export const agentId = z.string().regex(/^[a-z0-9-]{1,40}$/);
 export const homeOf = (id: string) => `agents/${id}`;

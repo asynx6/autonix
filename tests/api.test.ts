@@ -169,7 +169,7 @@ describe("agents as a team", () => {
     expect(events.map((e) => e.label)).toContain("Writer · Writing file");
 
     const files = await api.json<{ name: string; content: string }[]>("GET", "/api/files");
-    const written = Object.fromEntries(files.filter((f) => !f.name.includes("-report-")).map((f) => [f.name, f.content]));
+    const written = Object.fromEntries(files.filter((f) => !f.name.includes("-report-") && !f.name.endsWith("MEMORY.md")).map((f) => [f.name, f.content]));
     expect(written).toEqual({
       "agents/a-lead/notes.md": "lead notes", "agents/a-writer/notes.md": "writer notes", "shared/draft.md": "draft",
     });

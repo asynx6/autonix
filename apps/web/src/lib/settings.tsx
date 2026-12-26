@@ -64,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tools: { webSearch: true, codeExec: true, fileAccess: true, terminal: true, subagents: true },
   permissions: { fileRead: "allow", fileWrite: "ask", network: "ask", terminal: "ask" },
   security: { confirmDelete: true, redactKeysInExport: true },
+  limits: { steps: 20, parallelSubagents: 4, totalSubagents: 8, chain: 3, delegations: 8, maxRunTokens: 500_000, maxRunSeconds: 900, maxConcurrent: 4, planCheck: false },
   notifications: { onComplete: true, onError: true, agentRuns: true },
   sendWithEnter: true,
   sidebarCollapsed: typeof window !== "undefined" ? window.innerWidth < 1024 : false,
@@ -79,6 +80,7 @@ function load(): Settings {
       tools: { ...DEFAULT_SETTINGS.tools, ...raw.tools },
       permissions: { ...DEFAULT_SETTINGS.permissions, ...raw.permissions },
       security: { ...DEFAULT_SETTINGS.security, ...raw.security },
+      limits: { ...DEFAULT_SETTINGS.limits, ...raw.limits },
       notifications: { ...DEFAULT_SETTINGS.notifications, ...raw.notifications },
     };
     // make sure every built-in provider exists

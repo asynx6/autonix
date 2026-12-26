@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, Check, ChevronDown, Cpu, Eye, EyeOff, Keyboard, KeyRound, Lock, Monitor, Moon, Palette, Plug, ScrollText, ShieldCheck, Sun, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { Bell, Check, Gauge, ChevronDown, Cpu, Eye, EyeOff, Keyboard, KeyRound, Lock, Monitor, Moon, Palette, Plug, ScrollText, ShieldCheck, Sun, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge, Field, Input, Kbd, Select, Switch, Textarea } from "@/components/ui/Controls";
 import { Button } from "@/components/ui/Button";
@@ -13,7 +13,7 @@ import { navigate, useRoute, toPublic } from "@/lib/router";
 import { useChat } from "@/lib/chat";
 import { cn } from "@/utils/cn";
 import { ease, spring } from "@/lib/motion";
-import type { Permission, Provider, ThemePref } from "@/lib/types";
+import type { Permission, Provider, Settings, ThemePref } from "@/lib/types";
 
 const SECTIONS: { id: string; label: string; icon: LucideIcon; desc: string }[] = [
   { id: "appearance", label: "Appearance", icon: Palette, desc: "Theme and display" },
@@ -24,6 +24,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; desc: string }[] 
   { id: "tools", label: "Tools", icon: Wrench, desc: "Enable or disable tools" },
   { id: "mcp", label: "MCP servers", icon: Plug, desc: "Connect more tools" },
   { id: "permissions", label: "Permissions", icon: ShieldCheck, desc: "What tools may access" },
+  { id: "limits", label: "Limits", icon: Gauge, desc: "Run budgets and how agents work" },
   { id: "security", label: "Security", icon: Lock, desc: "Data and confirmations" },
   { id: "notifications", label: "Notifications", icon: Bell, desc: "In-app alerts" },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard, desc: "Move faster" },
@@ -139,6 +140,44 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ["Ctrl", "L"], label: "Clear terminal" },
 ];
 
+/** A number field with a hard ceiling; the server clamps anything above it as well. */
+type LimitField = Exclude<keyof Settings["limits"], "planCheck">;
+function LimitRow({ label, description, field, min, max, step = 1 }: { label: string; description: string; field: LimitField; min: number; max: number; step?: number }) {
+  const { settings, update } = useSettings();
+  return (
+    <Row label={label} description={description}>
+      <div className="flex items-center gap-2">
+        <Input type="number" min={min} max={max} step={step} className="w-28" aria-label={label} value={settings.limits[field]}
+          onChange={(e) => update({ limits: { ...settings.limits, [field]: Math.min(max, Math.max(min, Math.round(+e.target.value || min))) } })} />
+        <span className="text-xs text-subtle">max {max.toLocaleString()}</span>
+      </div>
+    </Row>
+  );
+}
+
+function LimitsSettings() {
+  const { settings, update } = useSettings();
+  return (
+    <>
+      <Group title="Per run" description="Upper bounds the server never goes past, even if a larger number is saved.">
+        <LimitRow label="Steps" description="Model rounds for one task before it stops." field="steps" min={1} max={50} />
+        <LimitRow label="Subagents at once" description="Temporary helpers working in parallel." field="parallelSubagents" min={1} max={6} />
+        <LimitRow label="Subagents per run" description="All helpers started over the whole run." field="totalSubagents" min={1} max={20} />
+        <LimitRow label="Agent chain" description="Saved agents in one delegation chain, the caller included." field="chain" min={1} max={4} />
+        <LimitRow label="Delegations" description="Requests to other agents in one run." field="delegations" min={1} max={20} />
+        <LimitRow label="Tokens per run" description="Input plus output tokens over the whole run." field="maxRunTokens" min={1_000} max={5_000_000} step={10_000} />
+        <LimitRow label="Seconds per run" description="Wall-clock time before the run is stopped." field="maxRunSeconds" min={30} max={3_600} step={30} />
+        <LimitRow label="Runs at once" description="Runs of your account allowed to go at the same time." field="maxConcurrent" min={1} max={8} />
+      </Group>
+      <Group title="How agents work">
+        <Row label="Plan, work, then check" description="Agents write a short plan first, do the work, then check their own result and report failures honestly.">
+          <Switch label="Plan, work, then check" checked={settings.limits.planCheck} onChange={(v) => update({ limits: { ...settings.limits, planCheck: v } })} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
 function Content({ id }: { id: string }) {
   const { settings, update, setTheme, reset } = useSettings();
   const chat = useChat();
@@ -221,6 +260,8 @@ function Content({ id }: { id: string }) {
       );
     case "mcp":
       return <McpSettings />;
+    case "limits":
+      return <LimitsSettings />;
     case "permissions":
       return (
         <Group title="Permissions" description="Control what tools may do without asking.">

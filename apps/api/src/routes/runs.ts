@@ -4,18 +4,20 @@
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { openStream, requireUser, type Context } from "../context.js";
+import { ensureWorkspace, openStream, requireUser, type Context } from "../context.js";
+import { clearAgentMemory, readAgentMemory } from "../agentMemory.js";
 import { AppError, notFound } from "../errors.js";
 import { describe } from "../errors-text.js";
 import { listModels, type ProviderConnection } from "../providers.js";
 import { activeCount, cancelAgentRun, isActive, jobApprovals, startAgentRun, stopForDelete, subscribe } from "../runs/jobs.js";
 import { runSchema } from "../runs/schema.js";
+import { readUserLimits } from "../limits.js";
 import {
   createAgentRun, deleteAgentRun, getAgentRun, interruptRunningAgentRuns, listAgentRuns, listRunEvents, markRunsSeen,
   type StoredEvent,
 } from "../runs/store.js";
 
-const MAX_RUNS_PER_USER = 4;
+const MAX_RUNS_PER_USER = 8;
 
 const connection = (provider: { name: string; baseUrl: string; apiKey: string }, input: { temperature: number; maxTokens: number; stream: boolean }): ProviderConnection => ({
   baseUrl: provider.baseUrl,
@@ -55,7 +57,8 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
   app.post("/api/runs", { bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
     const user = requireUser(request);
     const input = runSchema.parse(request.body);
-    if (activeCount(user.id) >= MAX_RUNS_PER_USER) throw new AppError(429, "rate_limited");
+    const limits = await readUserLimits(ctx, user.id);
+    if (activeCount(user.id) >= Math.min(limits.maxConcurrent, MAX_RUNS_PER_USER)) throw new AppError(429, "rate_limited");
 
     const run = await createAgentRun(ctx, user.id, input);
     startAgentRun(ctx, run, input);
@@ -112,6 +115,24 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
     if (!run) throw new AppError(404, "not_found");
     const pending = [...(jobApprovals(run.id)?.entries() ?? [])].map(([callId, p]) => ({ callId, title: p.title, description: p.description }));
     return { ...run, active: isActive(run.id), pendingApprovals: pending };
+  });
+
+  /** An agent's own memory file, as the user sees it. */
+  app.get("/api/agents/:id/memory", async (request) => {
+    const user = requireUser(request);
+    const id = (request.params as { id: string }).id;
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new AppError(400, "invalid_input");
+    const root = await ensureWorkspace(ctx, user.id);
+    return { memory: await readAgentMemory(root, id) };
+  });
+
+  app.delete("/api/agents/:id/memory", async (request) => {
+    const user = requireUser(request);
+    const id = (request.params as { id: string }).id;
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new AppError(400, "invalid_input");
+    const root = await ensureWorkspace(ctx, user.id);
+    await clearAgentMemory(root, id);
+    return { ok: true };
   });
 
   /** Stored events from `after` on, then the live ones. */

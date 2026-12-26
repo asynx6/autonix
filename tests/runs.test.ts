@@ -1,6 +1,6 @@
 /** Runs as jobs: stored, replayed, resumed after a disconnect, stoppable, and private per user. */
 import type { ServerResponse } from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { client, fakeProvider, readEvents, testServer, textReply, toolReply, type FakeProvider } from "./helpers.js";
 
 type Event = { type: string; seq?: number; delta?: string; status?: string; id?: string; callId?: string; runId?: string; message?: string; label?: string };
@@ -16,6 +16,8 @@ afterAll(async () => {
   await provider.close();
   await server.close();
 });
+
+beforeEach(() => { provider.replies.length = 0; });
 
 const browser = async () => {
   const api = client(server.base);
@@ -147,6 +149,7 @@ describe("runs in the background", () => {
     const theirs = await browser();
     provider.replies.push(textReply("secret answer"));
     const id = await startAndClose(mine, run({ agentId: "a-one", team: team(), messages: [{ role: "user", content: "my private task zzq" }] }));
+    // A run still winding down from an earlier test must not eat this test's reply.
     await waitFor(async () => ((await mine.json<RunView>("GET", `/api/runs/${id}`)).status === "done" ? true : null));
     expect((await theirs.request("GET", `/api/runs/${id}`)).status).toBe(404);
     expect((await theirs.request("DELETE", `/api/runs/${id}`)).status).toBe(404);

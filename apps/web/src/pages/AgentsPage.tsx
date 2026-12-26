@@ -1,5 +1,5 @@
 import { useCopy } from "@/lib/hooks";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, Bot, Check, Clock, Code, Copy, Users, Folder, Globe, MoreHorizontal, Pencil, Play, Plus, Terminal, Trash2, type LucideIcon } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/layout/PageHeader";
@@ -10,6 +10,7 @@ import { DropdownMenu } from "@/components/ui/Menu";
 import { useToast } from "@/components/ui/Toast";
 import { RunCard } from "@/components/agents/RunCard";
 import { useWorkspace } from "@/lib/workspace";
+import { api } from "@/lib/api";
 import { listModels, useSettings } from "@/lib/settings";
 import { navigate, useRoute } from "@/lib/router";
 import { iconFor } from "@/lib/icons";
@@ -107,6 +108,35 @@ function RunDialog({ agent, onClose }: { agent: Agent | null; onClose: () => voi
   );
 }
 
+/** What the agent remembers from earlier runs; the user can read it and clear it. */
+function AgentMemory({ id }: { id: string }) {
+  const { toast } = useToast();
+  const [memory, setMemory] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const load = () => void api<{ memory: string }>(`/api/agents/${id}/memory`).then((r) => setMemory(r.memory)).catch(() => setMemory(""));
+  useEffect(load, [id]);
+  const clear = () => {
+    void api(`/api/agents/${id}/memory`, "DELETE").then(() => { setMemory(""); toast({ title: "Memory cleared" }); }).catch(() => {});
+  };
+  const entries = (memory ?? "").split(/\n## /).slice(1);
+  return (
+    <div className="mt-8">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-[14px] font-semibold">Memory</h2>
+        {entries.length > 0 && <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setConfirm(true)}>Clear memory</Button>}
+      </div>
+      {memory === null ? null : entries.length === 0 ? (
+        <p className="text-[13px] text-muted">Nothing yet. After each run the agent keeps a short note of what it did here.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-xl border border-border bg-surface text-[13px]">
+          {entries.map((entry, i) => <li key={i} className="whitespace-pre-wrap px-4 py-3 text-muted">{entry.trim()}</li>)}
+        </ul>
+      )}
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => { setConfirm(false); clear(); }} title="Clear this agent's memory?" description="What it learned from earlier runs is forgotten. Its files and past runs stay." confirmLabel="Clear memory" danger />
+    </div>
+  );
+}
+
 function AgentDetail({ id }: { id: string }) {
   const { agents, runs, cancelRun, removeAgent } = useWorkspace();
   const [edit, setEdit] = useState(false);
@@ -147,7 +177,8 @@ function AgentDetail({ id }: { id: string }) {
             <div><dt className="text-xs text-subtle">Last run</dt><dd className="mt-0.5">{a.lastRunAt ? timeAgo(a.lastRunAt) : "Never"}</dd></div>
           </dl>
         </div>
-        <h2 className="mb-3 text-[14px] font-semibold">Execution history</h2>
+        <AgentMemory id={id} />
+        <h2 className="mb-3 mt-8 text-[14px] font-semibold">Execution history</h2>
         {mine.length ? (
           <div className="space-y-3">{mine.map((r, i) => <RunCard key={r.id} run={r} agent={a} onCancel={cancelRun} defaultOpen={i === 0} />)}</div>
         ) : (

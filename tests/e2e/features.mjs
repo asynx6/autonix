@@ -530,6 +530,28 @@ try {
     await page.getByRole("button", { name: /Clear/ }).click();
     await expect(page.getByText("No agent activity yet")).toBeVisible();
   });
+  await check("limits: capped in Settings, memory shown and cleared on the agent page", async () => {
+    await go("/settings/limits");
+    const steps = page.getByRole("spinbutton", { name: "Steps" });
+    await steps.fill("999");
+    await steps.blur();
+    await expect(steps).toHaveValue("50");
+    await steps.fill("20");
+    await steps.blur();
+    await page.getByRole("switch", { name: "Plan, work, then check" }).click();
+    await page.getByRole("switch", { name: "Plan, work, then check" }).click();
+
+    // An agent's memory is visible on its page and can be cleared.
+    await go("/agents");
+    await page.getByRole("link", { name: /Runner/ }).first().click();
+    await expect(page.getByRole("heading", { name: "Memory" })).toBeVisible();
+    const clear = page.getByRole("button", { name: "Clear memory" });
+    if (await clear.count()) {
+      await clear.click();
+      await dialog.getByRole("button", { name: "Clear memory" }).click();
+      await expect(page.getByText("Nothing yet")).toBeVisible();
+    }
+  });
   await check("schedules: create one, run it now, and the run is marked new until seen", async () => {
     await go("/schedules");
     await page.getByRole("button", { name: "New schedule" }).first().click();
