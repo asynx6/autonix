@@ -16,6 +16,7 @@ import { getRun } from "../research/store.js";
 import { CONTEXT_CHARS, readUserLimits, type RunLimits } from "../limits.js";
 import { readAgentMemory, writeAgentMemory } from "../agentMemory.js";
 import { getIntegration } from "../integrations/store.js";
+import { KNOWLEDGE_TOOLS, runKnowledgeTool } from "../knowledge/tools.js";
 import type { RunInput } from "./schema.js";
 import type { RunEvent, RunRef } from "./store.js";
 
@@ -220,6 +221,10 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
       if (input.agentId && !input.planOnly && !options.denyApprovals) {
         tools.push({ ...askUserTool, parameters: askUserTool.parameters as Tool["parameters"], capability: [], step: "tool", label: "Asking you", approval: "ask you" });
       }
+      // Knowledge: an agent keeps notes with sources, proposes skills, and can start research.
+      if (input.agentId && !input.planOnly) {
+        tools = tools.concat(KNOWLEDGE_TOOLS.map((t) => ({ ...t, parameters: t.parameters as Tool["parameters"], capability: [] as Tool["capability"] })));
+      }
       if (worker.spawns && !input.planOnly) {
         tools.push({ ...subagentToolFor(limits.parallelSubagents), parameters: subagentToolFor(limits.parallelSubagents).parameters as Tool["parameters"], capability: [], step: "tool", label: "Starting subagents", approval: "start subagents" });
       }
@@ -299,6 +304,10 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
             const act = async (): Promise<{ output: string; failed: boolean }> => {
               if (external) return mcp!.call(external, args, signal);
               if (call.name === "run_subagents") return subagents(worker, args.tasks);
+              if (KNOWLEDGE_TOOLS.some((t) => t.name === call.name)) {
+                const knowledge = await runKnowledgeTool(ctx, userId, call.name, args, { agentId: worker.scope.agentId, provider: { name: worker.provider.name, baseUrl: worker.provider.baseUrl, apiKey: worker.provider.apiKey }, model: worker.model });
+                if (knowledge) return knowledge;
+              }
               if (call.name === "ask_user") return { output: await askUser(String(args.question ?? "What should I do?")), failed: false };
               if (call.name !== "ask_agent") return executeTool(ctx, userId, call.name, args, signal, cite, packs, worker.scope);
               if (!member) return { output: `There is no agent "${String(args.agent_id)}" that you can ask.`, failed: true };

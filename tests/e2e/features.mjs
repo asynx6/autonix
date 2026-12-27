@@ -581,6 +581,36 @@ try {
       await expect(page.getByText("Nothing yet")).toBeVisible();
     }
   });
+  await check("knowledge: a note saved by an agent is listed with its source, and a proposed skill waits for you", async () => {
+    await go("/agents");
+    const run = page.getByRole("button", { name: /^Run/ }).first();
+    if (await run.count()) {
+      await run.click();
+      queue = [["remember", { title: "E2E note", body: "Saved by the e2e run.", source_url: "https://example.com/e2e" }], [null, {}, "Noted."]];
+      await dialog.getByRole("textbox").fill("save a note");
+      await dialog.getByRole("button", { name: /Run|Start/ }).click();
+      await page.waitForTimeout(1_500);
+      queue = [["propose_skill", { name: "E2E skill", description: "Proposed in the test", body: "# Steps\n1. Do it" }], [null, {}, "Proposed."]];
+      await run.click();
+      await dialog.getByRole("textbox").fill("propose a skill");
+      await dialog.getByRole("button", { name: /Run|Start/ }).click();
+      await page.waitForTimeout(1_500);
+    }
+    await go("/knowledge");
+    await expect(page.getByRole("heading", { name: "Knowledge" }).first()).toBeVisible();
+    await expect(page.getByText("E2E note").first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Show note" }).first().click();
+    await expect(page.getByText("Saved by the e2e run.").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /example\.com\/e2e/ })).toBeVisible();
+    // The proposal waits for a decision; accepting installs the skill.
+    await page.getByRole("tab", { name: /Proposals/ }).click();
+    await expect(page.getByText("E2E skill").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Waiting for you").first()).toBeVisible();
+    await page.getByRole("button", { name: "Accept" }).first().click();
+    await expect(page.getByText("Installed").first()).toBeVisible({ timeout: 10_000 });
+    await go("/skills");
+    await expect(page.getByText(/e2e skill/i).first()).toBeVisible({ timeout: 10_000 });
+  });
   await check("integrations: API token shown once, trigger created with a secret, secret never listed again", async () => {
     await settings("integrations");
     await expect(page.getByRole("heading", { name: "Integrations" }).first()).toBeVisible();
