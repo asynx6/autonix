@@ -33,6 +33,8 @@ export const runSchema = z.object({
   capabilities,
   /** The saved agent this run is; absent for a chat. */
   agentId: agentId.optional(),
+  /** Used when the main model fails before the first answer; same provider. */
+  fallbackModel: z.string().max(200).optional(),
   team: z.array(memberSchema).max(20).default([]),
   /** Whether temporary helpers may be started. */
   subagents: z.boolean().default(false),

@@ -1,7 +1,7 @@
 import { useCopy } from "@/lib/hooks";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, Bot, Check, Clock, Code, Copy, Users, Folder, Globe, MoreHorizontal, Pencil, Play, Plus, Sparkles, Terminal, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bot, Check, Clock, Code, Copy, Download, Upload, Users, Folder, Globe, MoreHorizontal, Pencil, Play, Plus, Sparkles, Terminal, Trash2, type LucideIcon } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/layout/PageHeader";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Badge, EmptyState, Field, Input, Select, StatusDot, Switch, Textarea } from "@/components/ui/Controls";
@@ -9,13 +9,14 @@ import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { DropdownMenu } from "@/components/ui/Menu";
 import { useToast } from "@/components/ui/Toast";
 import { RunCard } from "@/components/agents/RunCard";
+import { AgentQuality } from "@/components/agents/AgentQuality";
 import { useWorkspace } from "@/lib/workspace";
 import { api } from "@/lib/api";
 import { cn } from "@/utils/cn";
 import { listModels, useSettings } from "@/lib/settings";
 import { navigate, useRoute } from "@/lib/router";
 import { iconFor } from "@/lib/icons";
-import { timeAgo } from "@/lib/format";
+import { download, timeAgo } from "@/lib/format";
 import { fadeUp, stagger } from "@/lib/motion";
 import type { Agent } from "@/lib/types";
 import { TEMPLATES, TEAM, agentFromTemplate, templateById } from "@/lib/templates";
@@ -49,6 +50,7 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
   const [description, setDescription] = useState(initial?.description ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [model, setModel] = useState(initial?.model ?? settings.model);
+  const [fallbackModel, setFallbackModel] = useState(initial?.fallbackModel ?? "");
   const [tools, setTools] = useState<string[]>(initial?.tools ?? ["files"]);
   const [asks, setAsks] = useState(initial?.asks !== false);
   const [improving, setImproving] = useState(false);
@@ -91,11 +93,21 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
       setImproving(false);
     }
   };
+  /** Every save is also stored on the server as a numbered version, for comparison and restore. */
+  const saveVersion = (id: string, data: { name: string; description: string; instructions: string; tools: string[]; model: string; fallbackModel: string }) => {
+    void api(`/api/agents/${id}/versions`, "POST", data).then(() => window.dispatchEvent(new CustomEvent("autonix:agent-saved", { detail: { id } }))).catch(() => {});
+  };
   const save = () => {
     if (!name.trim()) return;
-    const data = { name: name.trim(), description, instructions, model, tools, asks };
-    if (initial) updateAgent(initial.id, data);
-    else navigate(`/agents/${addAgent(data)}`);
+    const data = { name: name.trim(), description, instructions, model, tools, asks, fallbackModel };
+    if (initial) {
+      updateAgent(initial.id, data);
+      saveVersion(initial.id, { name: data.name, description, instructions, tools, model, fallbackModel });
+    } else {
+      const id = addAgent(data);
+      saveVersion(id, { name: data.name, description, instructions, tools, model, fallbackModel });
+      navigate(`/agents/${id}`);
+    }
     toast({ title: initial ? "Agent updated" : "Agent created" });
     onClose();
   };
@@ -119,6 +131,12 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
           <Field label="Name"><Input data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Release manager" /></Field>
           <Field label="Model">
             <Select value={model} onChange={(e) => setModel(e.target.value)}>{models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select>
+          </Field>
+          <Field label="Fallback model" hint="Tried once if the main model fails before answering. Same provider only.">
+            <Select aria-label="Fallback model" value={fallbackModel} onChange={(e) => setFallbackModel(e.target.value)}>
+              <option value="">None</option>
+              {models.filter((m) => m.value.startsWith(model.split("::")[0] + "::")).map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </Select>
           </Field>
         </div>
         <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line summary" /></Field>
@@ -200,12 +218,22 @@ function AgentMemory({ id }: { id: string }) {
 }
 
 function AgentDetail({ id }: { id: string }) {
-  const { agents, runs, cancelRun, removeAgent, steerRun } = useWorkspace();
+  const { agents, runs, cancelRun, removeAgent, steerRun, updateAgent } = useWorkspace();
   const [edit, setEdit] = useState(false);
   const [run, setRun] = useState<Agent | null>(null);
   const [del, setDel] = useState(false);
   const a = agents.find((x) => x.id === id);
   const mine = runs.filter((r) => r.agentId === id);
+  useEffect(() => {
+    const on = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string } & Partial<Agent>>).detail;
+      if (detail?.id !== id) return;
+      const { name, description, instructions, tools, model, fallbackModel } = detail;
+      updateAgent(id, { name, description, instructions, tools, model, fallbackModel });
+    };
+    window.addEventListener("autonix:restore-version", on);
+    return () => window.removeEventListener("autonix:restore-version", on);
+  }, [id, updateAgent]);
   const { settings } = useSettings();
   if (!a) return <><PageHeader title="Agent not found" /><EmptyState icon={Bot} title="This agent no longer exists" action={<Button onClick={() => navigate("/agents")}>Back to agents</Button>} /></>;
   const Icon = iconFor(a.icon);
@@ -239,6 +267,7 @@ function AgentDetail({ id }: { id: string }) {
             <div><dt className="text-xs text-subtle">Last run</dt><dd className="mt-0.5">{a.lastRunAt ? timeAgo(a.lastRunAt) : "Never"}</dd></div>
           </dl>
         </div>
+        <AgentQuality agent={a} />
         <AgentMemory id={id} />
         <h2 className="mb-3 mt-8 text-[14px] font-semibold">Execution history</h2>
         {mine.length ? (
@@ -271,11 +300,34 @@ export function AgentsPage() {
     }
     toast({ title: "Team added", description: `${TEAM.length} agents created: ${TEAM.map((m) => m.name).join(", ")}.` });
   };
+  /** Exports every agent as JSON with no keys; import creates new copies when reading the file back. */
+  const exportAll = async () => {
+    if (!agents.length) return;
+    try {
+      const data = await api<Record<string, unknown>>(`/api/agents/export?ids=${agents.map((a) => a.id).join(",")}`);
+      download("autonix-agents.json", JSON.stringify(data, null, 2), "application/json");
+      toast({ title: `Exported ${agents.length} agent${agents.length === 1 ? "" : "s"}`, description: "The file holds no API keys." });
+    } catch (error) {
+      toast({ title: "Could not export", description: (error as Error).message, kind: "error" });
+    }
+  };
+  const fileRef = useRef<HTMLInputElement>(null);
+  const importFile = async (file: File) => {
+    try {
+      const data = JSON.parse(await file.text()) as Record<string, unknown>;
+      const result = await api<{ imported: ({ id: string } & Pick<Agent, "name" | "description" | "instructions" | "tools" | "model" | "fallbackModel">)[]; count: number }>("/api/agents/import", "POST", data);
+      // The browser copy is what runs: add each imported agent with its instructions, settings and the same id.
+      for (const agent of result.imported) addAgent({ name: agent.name, description: agent.description, instructions: agent.instructions, model: agent.model, tools: agent.tools, asks: true, ...(agent.fallbackModel ? { fallbackModel: agent.fallbackModel } : {}) }, agent.id);
+      toast({ title: `Imported ${result.count} agent${result.count === 1 ? "" : "s"}`, description: "They are on the Agents page now." });
+    } catch (error) {
+      toast({ title: "Could not import", description: (error as Error).message, kind: "error" });
+    }
+  };
   const counts = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, runs.filter((r) => r.agentId === a.id).length])), [agents, runs]);
   if (route.param) return <AgentDetail id={route.param} />;
   return (
     <>
-      <PageHeader title="Agents" subtitle={`${agents.length} configured`} actions={<><Button icon={Clock} onClick={() => navigate("/activity")} className="hidden sm:inline-flex">Activity</Button><Button icon={Users} onClick={makeTeam}>New team</Button><Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>New agent</Button></>} />
+      <PageHeader title="Agents" subtitle={`${agents.length} configured`} actions={<><Button icon={Clock} onClick={() => navigate("/activity")} className="hidden sm:inline-flex">Activity</Button><Button icon={Download} onClick={() => void exportAll()} className="hidden sm:inline-flex">Export</Button><Button icon={Upload} onClick={() => fileRef.current?.click()} className="hidden sm:inline-flex">Import</Button><Button icon={Users} onClick={makeTeam}>New team</Button><Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>New agent</Button></>} />
       <PageBody wide>
         <p className="mb-6 max-w-2xl text-[13px] text-muted">Agents work through multi-step tasks with the tools you grant them. Every step is recorded in the activity log.</p>
         {agents.length === 0 ? (
@@ -308,6 +360,8 @@ export function AgentsPage() {
           </motion.div>
         )}
       </PageBody>
+      <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" aria-label="Import agents file"
+        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void importFile(file); }} />
       {create && <AgentDialog open onClose={() => setCreate(false)} />}
       <RunDialog agent={run} onClose={() => setRun(null)} />
     </>

@@ -147,6 +147,8 @@ export interface Agent {
   model: string;
   instructions: string;
   tools: string[];
+  /** Tried once when the main model fails before writing anything. */
+  fallbackModel?: string;
   /** Whether it may ask other agents for help (on unless turned off). */
   asks?: boolean;
   status: "idle" | "running" | "error" | "paused";

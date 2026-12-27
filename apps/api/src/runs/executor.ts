@@ -175,6 +175,8 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
     let spawned = 0;
     interface Worker {
       provider: RunInput["provider"]; model: string; system: string; turns: ChatTurn[];
+      /** Tried once when the model fails before any answer was written. */
+      fallbackModel?: string;
       capabilities: RunInput["capabilities"]; asks: boolean; spawns: boolean; scope: Scope;
       /** Saved agents already waiting on this one, itself included. */
       chain: string[];
@@ -257,17 +259,40 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
         if (worker.turns.reduce((n, t) => n + t.content.length, 0) > CONTEXT_CHARS) await compact(worker);
         let thinking = step("think", prefix + (round === 0 ? `Contacting ${worker.provider.name}` : "Reviewing results"), round === 0 ? worker.model : undefined);
         let text = "";
-        const ask = () => streamCompletion(ctx.fetcher, connection(worker.provider, input), {
-          model: worker.model, system, turns: worker.turns, tools, signal,
-          onDelta: (delta) => {
-            text += delta;
-            // Only the agent the user is talking to writes into the answer.
-            if (asked) return;
-            if (!writing) { thinking(); writing = step("write", "Writing response"); }
-            send({ type: "text", delta });
-          },
-        });
-        const completion = await ask().then((result) => {
+        const ask = (model = worker.model) => {
+          text = "";
+          return streamCompletion(ctx.fetcher, connection(worker.provider, input), {
+            model, system, turns: worker.turns, tools, signal,
+            onDelta: (delta) => {
+              text += delta;
+              // Only the agent the user is talking to writes into the answer.
+              if (asked) return;
+              if (!writing) { thinking(); writing = step("write", "Writing response"); }
+              send({ type: "text", delta });
+            },
+          });
+        };
+        /** A fallback model is tried once, only when nothing was written and the model itself failed. */
+        const withFallback = async (): Promise<Awaited<ReturnType<typeof ask>>> => {
+          try {
+            return await ask();
+          } catch (error) {
+            const retryable = error instanceof AppError && ["provider_model_not_found", "provider_error", "provider_rate_limited", "provider_timeout", "provider_unreachable"].includes(error.code);
+            if (!retryable || !worker.fallbackModel || worker.fallbackModel === worker.model || text) throw error;
+            const failed = worker.model;
+            worker.model = worker.fallbackModel;
+            const endFallback = step("think", `Falling back to ${worker.model}`, `${failed} failed`);
+            try {
+              const result = await ask();
+              endFallback("done");
+              return result;
+            } catch (fallbackError) {
+              endFallback("error");
+              throw fallbackError;
+            }
+          }
+        };
+        const completion = await withFallback().then((result) => {
           inputTokens += result.inputTokens ?? 0;
           outputTokens += result.outputTokens ?? 0;
           checkBudget();
@@ -366,7 +391,7 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
     };
 
     const report = await work({
-      provider: input.provider, model: input.model, system: input.system, turns, capabilities: input.capabilities, spawns: input.subagents,
+      provider: input.provider, model: input.model, fallbackModel: input.fallbackModel, system: input.system, turns, capabilities: input.capabilities, spawns: input.subagents,
       asks: input.team.find((m) => m.id === input.agentId)?.asks ?? true,
       scope: { agentId: input.agentId, browser: input.agentId ? `${userId}:${id}:${input.agentId}` : `${userId}:chat:${input.conversationId ?? ""}`, sent, simulate: limits.simulate },
       chain: input.agentId ? [input.agentId] : [],

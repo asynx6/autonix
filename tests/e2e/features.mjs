@@ -690,6 +690,41 @@ try {
     await expect(page.getByRole("button", { name: "Delete E2E_KEY" })).toHaveCount(0, { timeout: 10_000 });
   });
 
+  await check("quality: saving an agent keeps versions, a test run is scored, and export has no keys", async () => {
+    await go("/agents");
+    const runner = page.getByRole("link", { name: /Runner/ }).first();
+    await runner.click();
+    await page.getByRole("button", { name: "Agent options" }).click();
+    await page.getByRole("menuitem", { name: "Configure" }).click();
+    const box = dialog.getByPlaceholder(/How should this/);
+    await box.fill("AGENT-RULE-5\nSecond line added");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Versions and tests").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Compare latest two").first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Compare latest two" }).click();
+    await expect(page.getByText("v1 to v2").first()).toBeVisible();
+
+    // A test run: the agent answers, then the judge reply is parsed into a score.
+    queue = [];
+    queue.push([null, {}, "The agent answer"]);
+    queue.push([null, {}, "{\"score\": 91, \"notes\": \"Clear and complete.\"}"]);
+    await page.getByRole("button", { name: "Test", exact: true }).click();
+    await dialog.getByRole("textbox").first().fill("Write a short answer");
+    await dialog.getByRole("button", { name: "Run test" }).click();
+    await expect(page.getByText("91").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Clear and complete.").first()).toBeVisible();
+
+    // Export: the downloaded file has no provider key and lists the agent.
+    await go("/agents");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export" }).click()]);
+    const stream = await download.createReadStream();
+    let text = "";
+    for await (const chunk of stream) text += chunk;
+    expect(text).toContain("autonix-agent");
+    expect(text).not.toContain("sk-");
+    expect(JSON.parse(text).agents.some((a) => a.name === "Runner")).toBe(true);
+  });
+
   await check("schedules: create one, run it now, and the run is marked new until seen", async () => {
     await go("/schedules");
     await page.getByRole("button", { name: "New schedule" }).first().click();

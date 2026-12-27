@@ -18,6 +18,7 @@ import { taskRoutes } from "./routes/tasks.js";
 import { integrationRoutes } from "./routes/integrations.js";
 import { knowledgeRoutes } from "./routes/knowledge.js";
 import { controlRoutes } from "./routes/control.js";
+import { qualityRoutes } from "./routes/quality.js";
 import { startIssueWatcher, stopIssueWatcher } from "./triggers/watcher.js";
 import { startBotPoller, stopBotPoller } from "./integrations/poller.js";
 import { fileRoutes } from "./routes/files.js";
@@ -135,6 +136,7 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
   await integrationRoutes(app, ctx);
   await knowledgeRoutes(app, ctx);
   await controlRoutes(app, ctx);
+  await qualityRoutes(app, ctx);
 
   if (existsSync(webRoot)) await app.register(fastifyStatic, { root: webRoot });
   app.setNotFoundHandler((request, reply) => {

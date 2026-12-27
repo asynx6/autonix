@@ -7,7 +7,7 @@ import { capabilities, checkProvider } from "./engine";
 import { FILES_CHANGED } from "./events";
 import { refreshSkills } from "./skills";
 import { approvals } from "./approvals";
-import { useSettings } from "./settings";
+import { listModels, useSettings } from "./settings";
 import { agentModel, agentSystem, buildTeam } from "./team";
 import { useToast } from "@/components/ui/Toast";
 
@@ -21,7 +21,7 @@ interface Ctx {
   addProject: (p: Pick<Project, "name" | "description" | "instructions">) => string;
   updateProject: (id: string, patch: Partial<Project>) => void;
   removeProject: (id: string) => void;
-  addAgent: (a: Pick<Agent, "name" | "description" | "instructions" | "model" | "tools" | "asks">) => string;
+  addAgent: (a: Pick<Agent, "name" | "description" | "instructions" | "model" | "tools" | "asks">, id?: string) => string;
   updateAgent: (id: string, patch: Partial<Agent>) => void;
   removeAgent: (id: string) => void;
   startRun: (agentId: string, task: string) => string;
@@ -82,9 +82,12 @@ function upload(file: File, progress: (percent: number) => void): Promise<void> 
 export function runRequest(agent: Agent, task: string, st: Settings, agents: Agent[]) {
   const model = agentModel(agent, st);
   if (!model) throw new Error("This agent's model is not available.");
+  const models = listModels(st.providers);
+  const fallback = agent.fallbackModel ? models.find((m) => m.value === agent.fallbackModel) : undefined;
   return {
     provider: { name: model.provider.name, baseUrl: model.provider.baseUrl, apiKey: model.provider.apiKey },
     model: model.id,
+    ...(fallback && fallback.provider.id === model.provider.id ? { fallbackModel: fallback.id } : {}),
     system: agentSystem(agent, st),
     agentId: agent.id,
     subagents: st.tools.subagents,
@@ -176,9 +179,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const updateProject = useCallback((id: string, pr: Partial<Project>) => patch((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...pr, updatedAt: Date.now() } : p)) })), [patch]);
   const removeProject = useCallback((id: string) => patch((s) => ({ projects: s.projects.filter((p) => p.id !== id) })), [patch]);
 
-  const addAgent: Ctx["addAgent"] = useCallback(
-    (a) => {
-      const id = uid("a");
+  const addAgent = useCallback(
+    (a: Pick<Agent, "name" | "description" | "instructions" | "model" | "tools" | "asks">, givenId?: string) => {
+      const id = givenId ?? uid("a");
       patch((s) => ({ agents: [...s.agents, { id, ...a, status: "idle", icon: "bot" }] }));
       return id;
     },
