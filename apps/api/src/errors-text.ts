@@ -14,6 +14,8 @@ export function describe(code: string, provider: string): string {
     task_not_startable: "That task is already running or finished.",
     token_limit: "The run used its token budget and was stopped. Raise the limit in Settings > Limits.",
     time_limit: "The run took longer than its time limit and was stopped. Raise the limit in Settings > Limits.",
+    daily_limit: "You have used today's token budget. Raise it in Settings > Limits or try again tomorrow.",
+    approval_needed: "This action needs your approval, and this run cannot ask.",
     blocked_address: "That base URL points to a private address, which this server does not allow. Change it in Settings > Models.",
   };
   return messages[code] ?? "Something went wrong on the server.";

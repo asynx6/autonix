@@ -47,7 +47,7 @@ const waitFor = async <T>(check: () => Promise<T | undefined | null | false>, ti
 
 describe("limits", () => {
   it("clamps to the hard ceiling and defaults when values are missing", () => {
-    const limits = clampLimits({ steps: 999, parallelSubagents: 100, totalSubagents: 100, chain: 99, delegations: 99, maxRunTokens: 1e12, maxRunSeconds: 1e9, maxConcurrent: 99 });
+    const limits = clampLimits({ steps: 999, parallelSubagents: 100, totalSubagents: 100, chain: 99, delegations: 99, maxRunTokens: 1e12, maxRunSeconds: 1e9, maxConcurrent: 99, maxDailyTokens: 1e12 });
     expect(limits).toEqual(HARD_LIMITS);
     expect(clampLimits({}).steps).toBe(20);
     expect(clampLimits({ steps: "abc" }).steps).toBe(20);

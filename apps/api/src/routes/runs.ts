@@ -11,7 +11,9 @@ import { describe } from "../errors-text.js";
 import { listModels, type ProviderConnection } from "../providers.js";
 import { activeCount, answerAgentRun, cancelAgentRun, isActive, jobApprovals, jobQuestions, startAgentRun, steerAgentRun, stopForDelete, subscribe } from "../runs/jobs.js";
 import { runSchema } from "../runs/schema.js";
-import { readUserLimits } from "../limits.js";
+import { readUserLimits, tokensUsedToday } from "../limits.js";
+import { deleteRunCheckpoints } from "../control/checkpoints.js";
+import { audit } from "../control/audit.js";
 import {
   createAgentRun, deleteAgentRun, getAgentRun, interruptRunningAgentRuns, listAgentRuns, listRunEvents, markRunsSeen,
   type StoredEvent,
@@ -59,9 +61,11 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
     const input = runSchema.parse(request.body);
     const limits = await readUserLimits(ctx, user.id);
     if (activeCount(user.id) >= Math.min(limits.maxConcurrent, MAX_RUNS_PER_USER)) throw new AppError(429, "rate_limited");
+    if (await tokensUsedToday(ctx, user.id) >= limits.maxDailyTokens) throw new AppError(429, "daily_limit");
 
     const run = await createAgentRun(ctx, user.id, input);
     startAgentRun(ctx, run, input);
+    await audit(ctx, user.id, "run.start", run.agentName || "chat", run.id);
 
     // The caller may follow the run right away; closing this stream does not stop it.
     reply.header("x-run-id", run.id);
@@ -216,6 +220,8 @@ export async function runRoutes(app: FastifyInstance, ctx: Context) {
     const run = await getAgentRun(ctx, user.id, id);
     if (!run) throw new AppError(404, "not_found");
     await stopForDelete(id);
+    await deleteRunCheckpoints(ctx, user.id, id);
+    await audit(ctx, user.id, "run.delete", run.agentName || "run", id);
     await deleteAgentRun(ctx, user.id, id);
     return { ok: true };
   });

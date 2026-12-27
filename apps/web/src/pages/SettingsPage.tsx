@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { listModels, useSettings } from "@/lib/settings";
 import { McpSettings } from "@/components/settings-mcp";
 import { IntegrationsSettings } from "@/components/settings-integrations";
+import { ControlSettings } from "@/components/settings-control";
 import { testProvider } from "@/lib/engine";
 import { navigate, useRoute, toPublic } from "@/lib/router";
 import { useChat } from "@/lib/chat";
@@ -27,6 +28,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; desc: string }[] 
   { id: "integrations", label: "Integrations", icon: Webhook, desc: "Chat, GitHub, tokens, triggers" },
   { id: "permissions", label: "Permissions", icon: ShieldCheck, desc: "What tools may access" },
   { id: "limits", label: "Limits", icon: Gauge, desc: "Run budgets and how agents work" },
+  { id: "control", label: "Control", icon: Lock, desc: "Audit log, secret vault, stop all" },
   { id: "security", label: "Security", icon: Lock, desc: "Data and confirmations" },
   { id: "notifications", label: "Notifications", icon: Bell, desc: "In-app alerts" },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard, desc: "Move faster" },
@@ -143,7 +145,7 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
 ];
 
 /** A number field with a hard ceiling; the server clamps anything above it as well. */
-type LimitField = Exclude<keyof Settings["limits"], "planCheck">;
+type LimitField = Exclude<keyof Settings["limits"], "planCheck" | "simulate">;
 function LimitRow({ label, description, field, min, max, step = 1 }: { label: string; description: string; field: LimitField; min: number; max: number; step?: number }) {
   const { settings, update } = useSettings();
   return (
@@ -170,10 +172,14 @@ function LimitsSettings() {
         <LimitRow label="Tokens per run" description="Input plus output tokens over the whole run." field="maxRunTokens" min={1_000} max={5_000_000} step={10_000} />
         <LimitRow label="Seconds per run" description="Wall-clock time before the run is stopped." field="maxRunSeconds" min={30} max={3_600} step={30} />
         <LimitRow label="Runs at once" description="Runs of your account allowed to go at the same time." field="maxConcurrent" min={1} max={8} />
+        <LimitRow label="Tokens per day" description="Input plus output tokens over one day for this account; new runs stop after it." field="maxDailyTokens" min={1_000} max={20_000_000} step={10_000} />
       </Group>
       <Group title="How agents work">
         <Row label="Plan, work, then check" description="Agents write a short plan first, do the work, then check their own result and report failures honestly.">
           <Switch label="Plan, work, then check" checked={settings.limits.planCheck} onChange={(v) => update({ limits: { ...settings.limits, planCheck: v } })} />
+        </Row>
+        <Row label="Simulation mode" description="Write tools and the terminal report what they would do and change nothing. Good for trying an agent safely.">
+          <Switch label="Simulation mode" checked={settings.limits.simulate} onChange={(v) => update({ limits: { ...settings.limits, simulate: v } })} />
         </Row>
       </Group>
     </>
@@ -264,6 +270,8 @@ function Content({ id }: { id: string }) {
       return <McpSettings />;
     case "integrations":
       return <IntegrationsSettings />;
+    case "control":
+      return <ControlSettings />;
     case "limits":
       return <LimitsSettings />;
     case "permissions":

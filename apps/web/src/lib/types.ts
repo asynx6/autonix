@@ -34,7 +34,7 @@ export interface Settings {
   tools: { webSearch: boolean; codeExec: boolean; fileAccess: boolean; terminal: boolean; subagents: boolean };
   permissions: { fileRead: Permission; fileWrite: Permission; network: Permission; terminal: Permission };
   security: { confirmDelete: boolean; redactKeysInExport: boolean };
-  limits: { steps: number; parallelSubagents: number; totalSubagents: number; chain: number; delegations: number; maxRunTokens: number; maxRunSeconds: number; maxConcurrent: number; planCheck: boolean };
+  limits: { steps: number; parallelSubagents: number; totalSubagents: number; chain: number; delegations: number; maxRunTokens: number; maxRunSeconds: number; maxConcurrent: number; planCheck: boolean; simulate: boolean; maxDailyTokens: number };
   notifications: { onComplete: boolean; onError: boolean; agentRuns: boolean };
   sendWithEnter: boolean;
   sidebarCollapsed: boolean;

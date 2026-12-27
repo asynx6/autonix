@@ -648,6 +648,48 @@ try {
     await dialog.getByRole("button", { name: "Delete task" }).click();
     await expect(page.getByText("Board trip")).toHaveCount(0);
   });
+  await check("usage: token budget and per-agent usage show up; a checkpoint can be rolled back", async () => {
+    await go("/usage");
+    await expect(page.getByRole("heading", { name: "Usage" }).first()).toBeVisible();
+    await expect(page.getByText("Today's token budget").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Checkpoints").first()).toBeVisible();
+    // A run writes a file; its checkpoint is listed and rollback removes the change.
+    await go("/agents");
+    const runBtn = page.getByRole("button", { name: /^Run/ }).first();
+    await runBtn.click();
+    queue = [
+      ["write_file", { path: "e2e-usage.txt", content: "written by the run" }],
+      ["run_command", { command: "echo hi" }],
+      [null, {}, "Done."],
+    ];
+    await dialog.getByRole("textbox").fill("write a file");
+    await dialog.getByRole("button", { name: /Start run|Run/ }).click();
+    await expect(page.getByText(/Report saved to agents\//).first()).toBeVisible({ timeout: 20_000 });
+    await go("/usage");
+    await expect(page.getByText(/file.* changed/).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Roll back" }).first().click();
+    await page.getByRole("button", { name: /Roll back/ }).last().click();
+    await expect(page.getByText("Rolled back").first()).toBeVisible({ timeout: 15_000 });
+  });
+
+  await check("control: a secret can be saved without its value ever coming back; the audit log lists actions", async () => {
+    await go("/settings/control");
+    await expect(page.getByRole("heading", { level: 2, name: "Control" }).first()).toBeVisible();
+    await page.getByLabel("Secret name").fill("E2E_KEY");
+    await page.getByLabel("Secret value").fill("sk_live_e2e_value");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("E2E_KEY").first()).toBeVisible({ timeout: 10_000 });
+    // The value is not in the page, and survives a reload as a name only.
+    await page.reload();
+    await expect(page.getByText("E2E_KEY").first()).toBeVisible({ timeout: 10_000 });
+    expect(await page.content().then((html) => html.includes("sk_live_e2e_value"))).toBe(false);
+    await expect(page.getByText("Audit log").first()).toBeVisible();
+    await expect(page.getByText(/checkpoint\.|run\./).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Delete E2E_KEY" }).click();
+    await page.getByRole("button", { name: "Delete secret" }).click();
+    await expect(page.getByRole("button", { name: "Delete E2E_KEY" })).toHaveCount(0, { timeout: 10_000 });
+  });
+
   await check("schedules: create one, run it now, and the run is marked new until seen", async () => {
     await go("/schedules");
     await page.getByRole("button", { name: "New schedule" }).first().click();

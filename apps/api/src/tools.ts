@@ -161,7 +161,13 @@ export interface Source { title: string; url: string; domain: string }
 export interface SentFile { name: string; size: number }
 
 /** Who is calling: a saved agent works in its own folder; every caller has its own browser tab. */
-export interface Scope { agentId?: string | undefined; browser: string; sent: SentFile[] }
+export interface Scope {
+  agentId?: string | undefined;
+  browser: string;
+  sent: SentFile[];
+  /** Dry run: write tools say what they would do instead of doing it. */
+  simulate?: boolean;
+}
 
 export async function executeTool(ctx: Context, userId: string, name: string, input: Record<string, unknown>,
   signal: AbortSignal, cite: (title: string, url: string) => number, packs: Pack[], scope: Scope): Promise<{ output: string; failed: boolean }> {
@@ -197,6 +203,7 @@ export async function executeTool(ctx: Context, userId: string, name: string, in
     case "write_file": {
       const path = await at(stringArg(input, "path"), "write");
       const content = stringArg(input, "content");
+      if (scope.simulate) return done(`[simulation] Would write ${Buffer.byteLength(content)} bytes to ${path}. Nothing was changed.`);
       await writeWorkspaceFile(root, path, Buffer.from(content));
       return done(`Wrote ${Buffer.byteLength(content)} bytes to ${path}.`);
     }
@@ -206,6 +213,7 @@ export async function executeTool(ctx: Context, userId: string, name: string, in
       const text = (await readWorkspaceFile(root, file)).toString("utf8");
       const count = before ? text.split(before).length - 1 : 0;
       if (count !== 1) return done(`old_text occurs ${count} times in ${file}; it must occur exactly once.`, true);
+      if (scope.simulate) return done(`[simulation] Would edit ${file}. Nothing was changed.`);
       await writeWorkspaceFile(root, file, Buffer.from(text.replace(before, () => stringArg(input, "new_text"))));
       return done(`Edited ${file}.`);
     }
@@ -222,6 +230,7 @@ export async function executeTool(ctx: Context, userId: string, name: string, in
         await Promise.all([home, "shared"].map((dir) => mkdir(path.join(root, dir), { recursive: true })));
         cwd = ctx.config.terminalMode === "host" ? path.join(root, home) : `/workspace/${home}`;
       }
+      if (scope.simulate) return done(`[simulation] Would run: ${stringArg(input, "command")}\nNothing was executed.`);
       const result = await execute(ctx.config, userId, root, stringArg(input, "command"), signal, cwd);
       return done(`${result.output}\n[exit code ${result.code}]`, result.code !== 0);
     }

@@ -7,6 +7,8 @@ import type { RunInput } from "./schema.js";
 import { addRunFile, appendRunEvent, finishAgentRun, type AgentRun, type RunEvent, type StoredEvent } from "./store.js";
 import { settleTaskRun } from "../tasks/board.js";
 import { notifyApproval, notifyFinished } from "../integrations/notify.js";
+import { audit } from "../control/audit.js";
+import { createCheckpoint, finishCheckpoint } from "../control/checkpoints.js";
 
 export const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
@@ -54,6 +56,20 @@ export function subscribe(runId: string, listener: (event: StoredEvent) => void)
 
 export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, options: { denyApprovals?: boolean } = {}): void {
   const abort = new AbortController();
+  /** Set once the copy of the workspace is made (before the first model call); diff fills in at the end. */
+  let checkpointId: string | null = null;
+  const openCheckpoint = async () => {
+    if (!run.agentId || input.planOnly) return;
+    checkpointId = (await createCheckpoint(ctx, run.userId, run.id, run.agentName || "run").catch((error) => {
+      console.error("checkpoint:", (error as Error).message);
+      return null;
+    }))?.id ?? null;
+  };
+  const closeCheckpoint = async () => {
+    if (!checkpointId) return;
+    await finishCheckpoint(ctx, run.userId, checkpointId).catch(() => {});
+    checkpointId = null;
+  };
   const job: Job = { userId: run.userId, abort, approvals: new Map(), questions: new Map(), steer: [], listeners: new Set(), closed: false, done: Promise.resolve() };
   jobs.set(run.id, job);
   const ref = { id: run.id, userId: run.userId };
@@ -64,7 +80,10 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
     if (job.closed) return;
     if (event.type === "text") answer += event.delta;
     // Tell the linked chat (if any) that an approval is waiting or the run ended.
-    if (event.type === "approve") void notifyApproval(ctx, run.userId, run.id, event.callId, event.description).catch(() => {});
+    if (event.type === "approve") {
+      void notifyApproval(ctx, run.userId, run.id, event.callId, event.description).catch(() => {});
+      void audit(ctx, run.userId, "approval.asked", event.description, run.id);
+    }
     try {
       const seq = await appendRunEvent(ctx, ref, event);
       if (event.type === "attachment") await addRunFile(ctx, ref, event.file).catch(() => {});
@@ -81,6 +100,7 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
 
   job.done = (async () => {
     try {
+      await openCheckpoint();
       const { inputTokens, outputTokens, reportFile } = await executeRun(ctx, ref, input, {
         send,
         signal: abort.signal,
@@ -92,6 +112,8 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
       });
       await chain;
       await finishAgentRun(ctx, ref, "done", { inputTokens, outputTokens });
+      await closeCheckpoint();
+      void audit(ctx, run.userId, "run.done", `${run.agentName || "agent"} · ${inputTokens + outputTokens} tokens`, run.id);
       await send({ type: "done", status: "done", ...(reportFile ? { reportFile } : {}) });
       if (reportFile) await send({ type: "files" });
       await chain;
@@ -100,6 +122,7 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
       await chain;
       if (abort.signal.aborted) {
         await finishAgentRun(ctx, ref, "cancelled").catch(() => {});
+        await closeCheckpoint();
         await send({ type: "done", status: "cancelled" });
         await chain;
         await settleTaskRun(ctx, run.id, "cancelled", answer).catch(() => {});
@@ -109,6 +132,8 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
         const message = code === "step_limit" ? "The task needed too many steps and was stopped." : describe(code, input.provider.name);
         await send({ type: "error", message });
         await finishAgentRun(ctx, ref, "failed", { error: message }).catch(() => {});
+        await closeCheckpoint();
+        void audit(ctx, run.userId, "run.failed", message, run.id);
         await send({ type: "done", status: "failed" });
         await chain;
         await settleTaskRun(ctx, run.id, "failed", error instanceof Error ? error.message : message).catch(() => {});
