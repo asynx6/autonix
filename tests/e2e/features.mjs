@@ -581,6 +581,30 @@ try {
       await expect(page.getByText("Nothing yet")).toBeVisible();
     }
   });
+  await check("integrations: API token shown once, trigger created with a secret, secret never listed again", async () => {
+    await settings("integrations");
+    await expect(page.getByRole("heading", { name: "Integrations" }).first()).toBeVisible();
+    // API token: created, shown once, then in the list by prefix.
+    await page.getByLabel("Token name").fill("CI script");
+    await page.getByRole("button", { name: "Create token" }).click();
+    await expect(page.getByText(/^ax_/).first()).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByText("CI script").first()).toBeVisible();
+    await page.getByRole("button", { name: "Revoke token" }).first().click();
+    await expect(page.getByText("CI script")).toHaveCount(0);
+
+    // Webhook trigger: the secret and URL are shown once.
+    await page.getByRole("button", { name: "New webhook" }).click();
+    await expect(page.getByText(/whsec_/).first()).toBeVisible();
+    await expect(page.getByText(/\/api\/hooks\//).first()).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.reload();
+    await expect(page.getByText("POST when signed").first()).toBeVisible();
+    await expect(page.getByText(/whsec_/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Delete trigger" }).first().click();
+    await dialog.getByRole("button", { name: "Delete trigger" }).click();
+    await expect(page.getByText("No triggers yet.")).toBeVisible();
+  });
   await check("tasks: add a task, the board picks it up and finishes it, and it can be deleted", async () => {
     await go("/tasks");
     await expect(page.getByRole("heading", { name: "Tasks" }).first()).toBeVisible();

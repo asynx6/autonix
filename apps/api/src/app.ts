@@ -10,10 +10,14 @@ import { ZodError } from "zod";
 import type { Config } from "./config.js";
 import type { Context, User } from "./context.js";
 import { hashToken } from "./crypto.js";
+import { userForApiToken } from "./tokens.js";
 import { migrate, openDb, type Db } from "./db.js";
 import { AppError } from "./errors.js";
 import { agentHelpRoutes } from "./routes/agentHelp.js";
 import { taskRoutes } from "./routes/tasks.js";
+import { integrationRoutes } from "./routes/integrations.js";
+import { startIssueWatcher, stopIssueWatcher } from "./triggers/watcher.js";
+import { startBotPoller, stopBotPoller } from "./integrations/poller.js";
 import { fileRoutes } from "./routes/files.js";
 import { researchRoutes } from "./routes/research.js";
 import { runRoutes } from "./routes/runs.js";
@@ -74,7 +78,8 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
     }
     reply.header("cache-control", "no-store");
 
-    if (request.method !== "GET" && request.method !== "HEAD") {
+    // Webhooks carry no session and no browser origin: their HMAC signature is the check instead.
+    if (request.method !== "GET" && request.method !== "HEAD" && !request.url.startsWith("/api/hooks/")) {
       // CSRF: the custom header forces a preflight cross-origin, and the Origin must be ours.
       const origin = request.headers.origin;
       const sameHost = origin && URL.canParse(origin) && new URL(origin).host === request.headers.host;
@@ -89,12 +94,18 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
         [hashToken(token)]);
       request.user = user ?? null;
     }
+    // API tokens: "Authorization: Bearer ax_..." reaches the same account as the browser session.
+    if (!request.user) {
+      const header = request.headers.authorization;
+      const bearer = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+      if (bearer.startsWith("ax_")) request.user = await userForApiToken(ctx, bearer);
+    }
   });
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof AppError) {
       // A failed install says why (git or npm output), which the user needs to fix it.
-      return reply.status(error.status).send({ code: error.code, ...((error.code === "skill_install_failed" || error.code === "invalid_schedule" || error.code === "improve_failed" || error.code === "invalid_workflow" || error.code === "plan_failed") && { detail: error.message }) });
+      return reply.status(error.status).send({ code: error.code, ...((error.code === "skill_install_failed" || error.code === "invalid_schedule" || error.code === "improve_failed" || error.code === "invalid_workflow" || error.code === "plan_failed" || error.code === "github_failed" || error.code === "notify_failed") && { detail: error.message }) });
     }
     if (error instanceof ZodError) return reply.status(400).send({ code: "invalid_input" });
     if (error.statusCode && error.statusCode < 500) {
@@ -119,6 +130,7 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
   await scheduleRoutes(app, ctx);
   await agentHelpRoutes(app, ctx);
   await taskRoutes(app, ctx);
+  await integrationRoutes(app, ctx);
 
   if (existsSync(webRoot)) await app.register(fastifyStatic, { root: webRoot });
   app.setNotFoundHandler((request, reply) => {
@@ -129,10 +141,14 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
   await resumeSchedules(ctx);
   startScheduler(ctx);
   startBoard(ctx);
+  startIssueWatcher(ctx);
+  startBotPoller(ctx);
 
   app.addHook("preClose", async () => {
     stopScheduler();
     stopBoard();
+    stopIssueWatcher();
+    stopBotPoller();
     for (const run of ctx.runs.values()) run.abort.abort();
     await stopAllAgentRuns();
   });

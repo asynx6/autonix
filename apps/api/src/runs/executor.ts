@@ -15,6 +15,7 @@ import { readWorkspaceFile, writeWorkspaceFile } from "../workspace.js";
 import { getRun } from "../research/store.js";
 import { CONTEXT_CHARS, readUserLimits, type RunLimits } from "../limits.js";
 import { readAgentMemory, writeAgentMemory } from "../agentMemory.js";
+import { getIntegration } from "../integrations/store.js";
 import type { RunInput } from "./schema.js";
 import type { RunEvent, RunRef } from "./store.js";
 
@@ -126,7 +127,9 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
         capability: [], step: "tool" as const, label: `${t.server.name}: ${t.tool}`, approval: `use ${t.tool} from ${t.server.name}`, alwaysAsk: !t.server.autoApprove }));
     }
 
-    const needsApproval = (tool: Tool) => tool.alwaysAsk ?? (tool.permission !== undefined && input.permissions[tool.permission] === "ask");
+    const github = !!(await getIntegration(ctx, userId, "github"))?.secret.token;
+    const needsApproval = (tool: Tool, args: Record<string, unknown> = {}) =>
+      tool.approvalFor?.(args) ?? tool.alwaysAsk ?? (tool.permission !== undefined && input.permissions[tool.permission] === "ask");
     let approvals = 0;
     const approve = (tool: Tool, target: string, who: string) => new Promise<boolean>((resolve) => {
       const callId = `${id}-${++approvals}`;
@@ -211,7 +214,7 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
       // An agent cannot ask itself or one that is waiting for it, and chains are short.
       const others = worker.asks && worker.chain.length < limits.chain && !input.planOnly ? input.team.filter((m) => !worker.chain.includes(m.id)) : [];
       let system = `${worker.system}${context}\n\n${skillIndex(packs)}${skills}`;
-      let tools = availableTools(ctx, worker.capabilities, input.permissions, packs.length > 0, latest, hasResearch).concat(mcpTools, teamTools(others)
+      let tools = availableTools(ctx, worker.capabilities, input.permissions, packs.length > 0, latest, hasResearch, github).concat(mcpTools, teamTools(others)
         .map((t) => ({ ...t, parameters: t.parameters as Tool["parameters"], capability: [], step: "tool" as const, label: "Asking an agent", approval: "ask an agent" })));
       // Agents can stop and ask the user; chat keeps its tool list as it is.
       if (input.agentId && !input.planOnly && !options.denyApprovals) {
@@ -288,7 +291,7 @@ export async function executeRun(ctx: Context, ref: RunRef, input: RunInput, opt
           const end = step(tool?.step ?? "tool", prefix + (member ? `Asking ${member.name}` : tool?.label ?? call.name), (member ? String(args.message ?? "") : target).slice(0, 80));
           let result: { output: string; failed: boolean };
           if (!tool) result = { output: `The tool "${call.name}" is not available.`, failed: true };
-          else if (needsApproval(tool) && (options.denyApprovals || !(await approve(tool, target, worker.name ?? self?.name ?? "The assistant")))) {
+          else if (needsApproval(tool, args) && (options.denyApprovals || !(await approve(tool, target, worker.name ?? self?.name ?? "The assistant")))) {
             result = { output: "The user declined this action.", failed: true };
           } else {
             signal.throwIfAborted();

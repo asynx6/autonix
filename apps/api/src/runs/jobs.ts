@@ -6,6 +6,7 @@ import { executeRun, type PendingApproval, type PendingQuestion } from "./execut
 import type { RunInput } from "./schema.js";
 import { addRunFile, appendRunEvent, finishAgentRun, type AgentRun, type RunEvent, type StoredEvent } from "./store.js";
 import { settleTaskRun } from "../tasks/board.js";
+import { notifyApproval, notifyFinished } from "../integrations/notify.js";
 
 export const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
@@ -62,10 +63,13 @@ export function startAgentRun(ctx: Context, run: AgentRun, input: RunInput, opti
   const emit = async (event: RunEvent) => {
     if (job.closed) return;
     if (event.type === "text") answer += event.delta;
+    // Tell the linked chat (if any) that an approval is waiting or the run ended.
+    if (event.type === "approve") void notifyApproval(ctx, run.userId, run.id, event.callId, event.description).catch(() => {});
     try {
       const seq = await appendRunEvent(ctx, ref, event);
       if (event.type === "attachment") await addRunFile(ctx, ref, event.file).catch(() => {});
       const stored = { ...event, seq } as StoredEvent;
+      if (event.type === "done") void notifyFinished(ctx, run.userId, run.agentName || "Agent run", event.status ?? "done", answer).catch(() => {});
       for (const listener of job.listeners) listener(stored);
     } catch (error) {
       console.error("agent run: could not store event:", (error as Error).message);
