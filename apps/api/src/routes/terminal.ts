@@ -10,6 +10,8 @@ export async function terminalRoutes(app: FastifyInstance, ctx: Context) {
   const directories = new Map<string, string>();
   app.post("/api/terminal", async (request, reply) => {
     const user = requireUser(request);
+    // The terminal is the whole machine's shell: tokens scoped below full never get it.
+    if (user.scope && user.scope !== "full") throw new AppError(403, "scope_denied");
     const { command } = z.object({ command: z.string().min(1).max(10_000) }).parse(request.body);
     if (busy.has(user.id)) throw new AppError(409, "terminal_busy");
     busy.add(user.id);

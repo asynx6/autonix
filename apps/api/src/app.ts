@@ -10,7 +10,7 @@ import { ZodError } from "zod";
 import type { Config } from "./config.js";
 import type { Context, User } from "./context.js";
 import { hashToken } from "./crypto.js";
-import { userForApiToken } from "./tokens.js";
+import { scopeAllows, userForApiToken } from "./tokens.js";
 import { migrate, openDb, type Db } from "./db.js";
 import { AppError } from "./errors.js";
 import { agentHelpRoutes } from "./routes/agentHelp.js";
@@ -97,11 +97,18 @@ export async function buildApp(config: Config, options: { db?: Db; logger?: bool
         [hashToken(token)]);
       request.user = user ?? null;
     }
-    // API tokens: "Authorization: Bearer ax_..." reaches the same account as the browser session.
+    // API tokens: "Authorization: Bearer ***" reaches the same account as the browser session,
+    // but only as far as the token's scope: a `read` token cannot write, a `run` token cannot
+    // open the terminal. Untrusted callers get less than the account, never more.
     if (!request.user) {
       const header = request.headers.authorization;
       const bearer = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-      if (bearer.startsWith("ax_")) request.user = await userForApiToken(ctx, bearer);
+      if (bearer.startsWith("ax_")) {
+        const found = await userForApiToken(ctx, bearer);
+        if (found && scopeAllows(found.scope, request.method, request.url)) {
+          request.user = { id: found.id, scope: found.scope };
+        }
+      }
     }
   });
 

@@ -51,7 +51,7 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: Context) {
     const user = requireUser(request);
     const agentId = (request.query as { agentId?: unknown } | undefined)?.agentId;
     const schedules = await listSchedules(ctx, user.id, typeof agentId === "string" ? agentId : undefined);
-    return { schedules: schedules.map(({ userId: _userId, ...rest }) => rest) };
+    return { schedules: schedules.map((s) => { const { userId, ...rest } = s; void userId; return rest; }) };
   });
 
   app.post("/api/schedules", async (request) => {
@@ -70,7 +70,8 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: Context) {
       allow: body.allow,
       nextRunAt: new Date(next).toISOString(),
     });
-    const { userId: _userId, ...rest } = schedule;
+    const { userId, ...rest } = schedule;
+    void userId;
     return rest;
   });
 
@@ -95,7 +96,8 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: Context) {
     if (body.enabled !== undefined) patch.enabled = body.enabled;
     const updated = await updateSchedule(ctx, user.id, id, patch);
     if (!updated) throw new AppError(404, "not_found");
-    const { userId: _userId, ...rest } = updated;
+    const { userId, ...rest } = updated;
+    void userId;
     return rest;
   });
 

@@ -70,7 +70,6 @@ export async function createCheckpoint(ctx: Context, userId: string, runId: stri
     await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     await writeFileAt(target, data);
   }
-  // The manifest of the copy, for the diff and the rollback.
   const hashes = await manifest(path.join(dest, "files"));
   await writeManifest(dest, hashes);
   const [row] = await ctx.db.query<Row>(

@@ -143,6 +143,28 @@ export function allowWebhook(id: string, limit: number, windowMs: number, now = 
   return true;
 }
 
+/**
+ * Records one delivery id for a trigger and says whether it was new. A sender retries the same
+ * webhook (same delivery id) after a slow answer: the retry, the same HTTP call from a proxy, and
+ * a replay by an attacker must not start another run, so only the first claim wins.
+ * The list is kept per trigger, newest last, capped so a chatty sender cannot grow the row.
+ */
+const MAX_DELIVERIES = 200;
+export async function claimDelivery(ctx: Context, userId: string, id: string, delivery: string): Promise<boolean> {
+  const clean = delivery.trim().slice(0, 120);
+  if (!clean) return true;
+  const [row] = await ctx.db.query<{ deliveries: unknown }>(
+    "SELECT deliveries FROM triggers WHERE id = $1 AND user_id = $2", [id, userId]);
+  const kept = Array.isArray(row?.deliveries) ? (row.deliveries as string[]).slice(-(MAX_DELIVERIES - 1)) : [];
+  if (kept.includes(clean)) return false;
+  kept.push(clean);
+  const [updated] = await ctx.db.query<{ id: string }>(
+    "UPDATE triggers SET deliveries = $3::jsonb WHERE id = $1 AND user_id = $2 AND deliveries = $4::jsonb RETURNING id",
+    [id, userId, JSON.stringify(kept), JSON.stringify(row?.deliveries ?? [])]);
+  // Someone else claimed it between the read and the write: the first writer keeps the id.
+  return Boolean(updated);
+}
+
 export async function markTriggered(ctx: Context, userId: string, id: string, hash?: string): Promise<void> {
   await ctx.db.query("UPDATE triggers SET last_triggered_at = now(), last_hash = COALESCE($3, last_hash) WHERE id = $1 AND user_id = $2", [id, userId, hash ?? null]);
 }

@@ -129,9 +129,7 @@ function AgentDialog({ open, onClose, initial }: { open: boolean; onClose: () =>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><Input data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Release manager" /></Field>
-          <Field label="Model">
-            <Select value={model} onChange={(e) => setModel(e.target.value)}>{models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select>
-          </Field>
+          <Field label="Model"><Select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>{models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select></Field>
           <Field label="Fallback model" hint="Tried once if the main model fails before answering. Same provider only.">
             <Select aria-label="Fallback model" value={fallbackModel} onChange={(e) => setFallbackModel(e.target.value)}>
               <option value="">None</option>

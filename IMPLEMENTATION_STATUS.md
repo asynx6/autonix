@@ -19,6 +19,15 @@
 | Research | Uses the server's own browser; automated tests use a local stand-in search page. Public search engines may block automated visits |
 | Settings | All sections saved per account |
 
+## Security fixes (this pass)
+
+- Checkpoint manifest is written after the copy is hashed; the manifest file itself is never inside the hashed tree or the diff.
+- GitHub tools are only offered when the network permission is not denied, and every GitHub write (branch, push, PR, merge) asks the user first even in simulation bypasses; simulated runs report instead of calling.
+- Secret vault: no tool can read vault values; only names are listed and values never reach the model or files.
+- Webhook triggers record delivery ids (`x-autonix-delivery` / `x-github-delivery`): a retried or replayed delivery returns 409 and starts no second run.
+- API tokens have scopes (`full`, `run`, `read`): `read` is GET-only, `run` cannot reach the terminal or change settings, and the scope is enforced in the auth hook.
+- Lint errors in the schedules route fixed; the smoke e2e selects the model by label.
+
 ## Verification limits
 
 - Model calls are tested against a local stand-in for the OpenAI wire format. No live provider has been called.

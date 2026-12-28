@@ -6,7 +6,7 @@ import type { Db } from "./db.js";
 import { AppError } from "./errors.js";
 import type { SafeFetch } from "./ssrf.js";
 
-export interface User { id: string }
+export interface User { id: string; /** API-token scope when the session is a token, else full access. */ scope?: "full" | "run" | "read" }
 
 export interface ActiveRun {
   userId: string;

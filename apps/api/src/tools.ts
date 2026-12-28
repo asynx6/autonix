@@ -65,12 +65,12 @@ const TOOLS: Tool[] = [
  * Merging and pushing to the main branch always ask, whatever the Permissions say.
  */
 const GITHUB_TOOLS: Tool[] = [
-  { name: "github_list_issues", description: "List open issues of a GitHub repository.", parameters: object({ repo: "owner/name" }), capability: ["code"], step: "tool", label: "Listing GitHub issues", approval: "list GitHub issues in" },
-  { name: "github_read_issue", description: "Read one GitHub issue: title, author, labels and body.", parameters: object({ repo: "owner/name", issue: "Issue number" }), capability: ["code"], step: "tool", label: "Reading GitHub issue", approval: "read GitHub issue" },
-  { name: "github_create_branch", description: "Create a new branch in a GitHub repository from the default branch (or a given one).", parameters: object({ repo: "owner/name", branch: "New branch name", from: "Base branch, optional" }), capability: ["code"], step: "tool", label: "Creating GitHub branch", approval: "create a GitHub branch" },
-  { name: "github_push_file", description: "Create or update one file on a GitHub branch with a commit. Pushing to the main branch always asks first.", parameters: object({ repo: "owner/name", branch: "Branch name", path: "File path in the repository", content: "Full file content", message: "Commit message" }), capability: ["code"], step: "tool", label: "Pushing a file to GitHub", approval: "push a file to GitHub", approvalFor: (input) => /^(main|master)$/i.test(String(input.branch ?? "")) },
-  { name: "github_create_pr", description: "Open a pull request from a branch into the default branch.", parameters: object({ repo: "owner/name", title: "PR title", head: "Branch with the changes", body: "PR description", base: "Target branch, optional" }), capability: ["code"], step: "tool", label: "Opening a pull request", approval: "open a pull request on" },
-  { name: "github_merge_pr", description: "Merge a pull request. Always asks the user first.", parameters: object({ repo: "owner/name", pull: "Pull request number" }), capability: ["code"], step: "tool", label: "Merging a pull request", approval: "merge pull request", alwaysAsk: true },
+  { name: "github_list_issues", description: "List open issues of a GitHub repository.", parameters: object({ repo: "owner/name" }), capability: ["code"], step: "tool", label: "Listing GitHub issues", approval: "list GitHub issues in", permission: "network" },
+  { name: "github_read_issue", description: "Read one GitHub issue: title, author, labels and body.", parameters: object({ repo: "owner/name", issue: "Issue number" }), capability: ["code"], step: "tool", label: "Reading GitHub issue", approval: "read GitHub issue", permission: "network" },
+  { name: "github_create_branch", description: "Create a new branch in a GitHub repository from the default branch (or a given one).", parameters: object({ repo: "owner/name", branch: "New branch name", from: "Base branch, optional" }), capability: ["code"], step: "tool", label: "Creating GitHub branch", approval: "create a GitHub branch", permission: "network" },
+  { name: "github_push_file", description: "Create or update one file on a GitHub branch with a commit. Pushing to the main branch always asks first.", parameters: object({ repo: "owner/name", branch: "Branch name", path: "File path in the repository", content: "Full file content", message: "Commit message" }), capability: ["code"], step: "tool", label: "Pushing a file to GitHub", approval: "push a file to GitHub", permission: "network", alwaysAsk: true },
+  { name: "github_create_pr", description: "Open a pull request from a branch into the default branch.", parameters: object({ repo: "owner/name", title: "PR title", head: "Branch with the changes", body: "PR description", base: "Target branch, optional" }), capability: ["code"], step: "tool", label: "Opening a pull request", approval: "open a pull request on", permission: "network" },
+  { name: "github_merge_pr", description: "Merge a pull request. Always asks the user first.", parameters: object({ repo: "owner/name", pull: "Pull request number" }), capability: ["code"], step: "tool", label: "Merging a pull request", approval: "merge pull request", permission: "network", alwaysAsk: true },
 ];
 
 /**
@@ -129,7 +129,7 @@ function reportSections(report: string): { title: string; body: string }[] {
 export function availableTools(ctx: Context, capabilities: Capability[], permissions: Permissions, hasSkills: boolean, message: string, hasResearch = false, hasGithub = false): Tool[] {
   const manage = /skill|github\.com|\.git\b/i.test(message);
   const skillTools = SKILL_TOOLS.filter((t) => (t.name === "install_skill" ? manage : hasSkills && (t.name !== "remove_skill" || manage)));
-  return [...(hasResearch ? RESEARCH_TOOLS : []), ...(hasGithub ? GITHUB_TOOLS : []), ...skillTools, ...TOOLS.filter((t) =>
+  return [...(hasResearch ? RESEARCH_TOOLS : []), ...(hasGithub && permissions.network !== "deny" ? GITHUB_TOOLS : []), ...skillTools, ...TOOLS.filter((t) =>
     t.capability.some((c) => capabilities.includes(c)) &&
     (!t.permission || permissions[t.permission] !== "deny") &&
     (ctx.config.browserEngine !== "off" || (t.name !== "web_search" && !t.name.startsWith("browser_"))))
@@ -176,6 +176,10 @@ export async function executeTool(ctx: Context, userId: string, name: string, in
     scope.agentId ? agentPath(root, scope.agentId, file, access) : file;
   const done = (output: string, failed = false) =>
     ({ output: output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}\n[output truncated]` : output, failed });
+  // GitHub mutates the real repository: in simulation nothing leaves this machine.
+  if (scope.simulate && ["github_create_branch", "github_push_file", "github_create_pr", "github_merge_pr"].includes(name)) {
+    return done(`[simulation] Would call GitHub for ${stringArg(input, "repo")}. Nothing was changed.`);
+  }
   switch (name) {
     case "find_skills":
       return done(findSkills(stringArg(input, "query"), packs));

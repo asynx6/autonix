@@ -135,7 +135,7 @@ try {
   await go("/agents");
   await page.getByRole("button", { name: "New agent" }).first().click();
   await page.getByRole("dialog").getByRole("textbox").first().fill("Calculator");
-  await page.getByRole("dialog").locator("select").selectOption("custom::test-model");
+  await page.getByRole("dialog").getByLabel("Model", { exact: true }).selectOption("custom::test-model");
   await page.getByRole("dialog").getByRole("switch", { name: "Terminal" }).click();
   await page.getByRole("button", { name: "Create agent" }).click();
   await page.getByRole("button", { name: /^Run/ }).first().click();
@@ -158,7 +158,7 @@ try {
   await go("/agents");
   await page.getByRole("button", { name: "New agent" }).first().click();
   await page.getByRole("dialog").getByRole("textbox").first().fill("Lead");
-  await page.getByRole("dialog").locator("select").selectOption("custom::test-model");
+  await page.getByRole("dialog").getByLabel("Model", { exact: true }).selectOption("custom::test-model");
   await page.getByRole("button", { name: "Create agent" }).click();
   await expect(page.getByRole("button", { name: "Copy agent ID" })).toBeVisible();
   await page.getByRole("button", { name: /^Run/ }).first().click();

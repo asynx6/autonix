@@ -175,7 +175,7 @@ describe("GitHub tools", () => {
 
     // Issue text reaches the model marked as untrusted data.
     provider.replies.push(toolReply("github_read_issue", { repo: "acme/demo", issue: "7" }), textReply("Issue 7 is about login."));
-    const first = await api.request("POST", "/api/runs", request({ agentId: "a-one" }));
+    const first = await api.request("POST", "/api/runs", request({ agentId: "a-one", permissions: { fileRead: "allow", fileWrite: "allow", network: "allow", terminal: "deny" } }));
     expect(first.status).toBe(200);
     await waitFor(async () => ((await api.json<{ status: string }>("GET", `/api/runs/${first.headers.get("x-run-id")!}`)).status === "done" ? true : null));
     expect(JSON.stringify(provider.requests.at(-1)!.body.messages)).toContain("Untrusted issue text follows");
@@ -185,14 +185,14 @@ describe("GitHub tools", () => {
 
     // Branch then PR: neither asks because the permissions allow file writes, and no merge happens.
     provider.replies.push(toolReply("github_create_branch", { repo: "acme/demo", branch: "feature", from: "" }), toolReply("github_create_pr", { repo: "acme/demo", title: "Fix login", head: "feature", body: "Fixes #7" }), textReply("Opened PR 3."));
-    const second = await api.request("POST", "/api/runs", request({ agentId: "a-one" }));
+    const second = await api.request("POST", "/api/runs", request({ agentId: "a-one", permissions: { fileRead: "allow", fileWrite: "allow", network: "allow", terminal: "deny" } }));
     await waitFor(async () => ((await api.json<{ status: string }>("GET", `/api/runs/${second.headers.get("x-run-id")!}`)).status === "done" ? true : null));
     expect(gh.requests.some((r) => r.method === "POST" && r.path === "/repos/acme/demo/pulls")).toBe(true);
 
     // Merging asks first; without an answer it is refused and nothing is sent to GitHub.
     gh.requests.length = 0;
     provider.replies.push(toolReply("github_merge_pr", { repo: "acme/demo", pull: "3" }), textReply("Merge needs your approval."));
-    const third = await api.request("POST", "/api/runs", request({ agentId: "a-one" }));
+    const third = await api.request("POST", "/api/runs", request({ agentId: "a-one", permissions: { fileRead: "allow", fileWrite: "allow", network: "allow", terminal: "deny" } }));
     const runId = third.headers.get("x-run-id")!;
     const waiting = await waitFor(async () => {
       const v = await api.json<{ pendingApprovals: { callId: string; description: string }[] }>("GET", `/api/runs/${runId}`);
@@ -210,7 +210,7 @@ describe("GitHub tools", () => {
     const api = await browser();
     await api.json("PUT", "/api/integrations/github", { config: { token: "ghp_test", apiBase: gh.url }, linkedChat: null });
     provider.replies.push(toolReply("github_push_file", { repo: "acme/demo", branch: "main", path: "README.md", content: "hi", message: "docs" }), textReply("Waiting for you."));
-    const response = await api.request("POST", "/api/runs", request({ agentId: "a-one" }));
+    const response = await api.request("POST", "/api/runs", request({ agentId: "a-one", permissions: { fileRead: "allow", fileWrite: "allow", network: "allow", terminal: "deny" } }));
     const runId = response.headers.get("x-run-id")!;
     const waiting = await waitFor(async () => {
       const v = await api.json<{ pendingApprovals: { callId: string }[] }>("GET", `/api/runs/${runId}`);
